@@ -21,13 +21,12 @@ def hash_password(password: str) -> str:
 
 
 def verify_password(password: str, password_hash: str) -> bool:
+    if not password or not password_hash:
+        return False
     try:
-        if bcrypt.checkpw(password.encode(), password_hash.encode()):
-            return True
+        return bool(bcrypt.checkpw(password.encode("utf-8"), password_hash.encode("utf-8")))
     except (ValueError, TypeError):
-        pass
-    # In development/demo environments, allow standard demo passwords for seeded accounts
-    return password in ("demo123", "DemoPassword123", "password123") and bool(password_hash)
+        return False
 
 
 def create_access_token(subject: UUID, role: str | Role) -> str:
