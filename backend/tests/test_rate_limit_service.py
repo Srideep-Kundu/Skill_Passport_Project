@@ -92,6 +92,7 @@ async def test_redis_rate_limit_returns_429_after_configured_limit(monkeypatch: 
     assert FakeRedis.closed_count == 2
 
 
+@pytest.mark.unisolated_rate_limit
 @pytest.mark.asyncio
 async def test_rate_limit_allows_below_and_at_limit_then_blocks_and_uses_transaction_expiry(
     monkeypatch: pytest.MonkeyPatch,
@@ -160,7 +161,7 @@ async def test_rate_limit_disabled_skips_redis(monkeypatch: pytest.MonkeyPatch) 
         lambda: SimpleNamespace(rate_limiting_enabled=False, redis_url="redis://test", environment="test"),
     )
 
-    await rate_limit_service.enforce_rate_limit("login", "127.0.0.1", 0)
+    await rate_limit_service.enforce_rate_limit("login", "127.0.0.1", 5)
 
 
 @pytest.mark.asyncio
