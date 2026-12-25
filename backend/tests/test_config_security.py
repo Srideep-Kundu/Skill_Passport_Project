@@ -5,6 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from starlette.requests import Request
 
 from app.core.config import Settings
+from app.core.observability import request_id_context
 from app.main import app, safe_unhandled_exception
 from app.main import settings as app_settings
 
@@ -85,6 +86,73 @@ async def test_unhandled_errors_do_not_expose_exception_details() -> None:
     assert response.status_code == 500
     assert payload["detail"] == "Internal server error"
     assert "provider-secret-detail" not in response.body.decode()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("exc", "forbidden_terms"),
+    [
+        (
+            ValueError("synthetic-db-password=not-a-real-secret"),
+            ("ValueError", "synthetic-db-password", "not-a-real-secret"),
+        ),
+        (
+            KeyError("SYNTHETIC_API_KEY"),
+            ("KeyError", "SYNTHETIC_API_KEY"),
+        ),
+        (
+            RuntimeError(
+                "Connection failed\n"
+                "DETAIL: user=synthetic@example.test host=db.internal.test\n"
+                "Traceback (synthetic diagnostic line)"
+            ),
+            (
+                "RuntimeError",
+                "Connection failed",
+                "synthetic@example.test",
+                "db.internal.test",
+                "Traceback",
+            ),
+        ),
+    ],
+)
+async def test_unhandled_errors_return_generic_response_and_preserve_request_id(
+    exc: Exception,
+    forbidden_terms: tuple[str, ...],
+) -> None:
+    request = Request(
+        {
+            "type": "http",
+            "http_version": "1.1",
+            "method": "POST",
+            "scheme": "https",
+            "path": "/synthetic-failure",
+            "raw_path": b"/synthetic-failure",
+            "query_string": b"",
+            "headers": [],
+            "client": ("127.0.0.1", 1),
+            "server": ("test", 443),
+            "root_path": "",
+        }
+    )
+
+    expected_request_id = "req-synthetic-correlation-123"
+    token = request_id_context.set(expected_request_id)
+    try:
+        response = await safe_unhandled_exception(request, exc)
+    finally:
+        request_id_context.reset(token)
+
+    raw_body = response.body.decode()
+    payload = json.loads(response.body)
+
+    assert response.status_code == 500
+    assert payload == {
+        "detail": "Internal server error",
+        "request_id": expected_request_id,
+    }
+    for term in forbidden_terms:
+        assert term not in raw_body
 
 
 def test_costly_operation_rate_limits_accept_documented_environment_aliases() -> None:
