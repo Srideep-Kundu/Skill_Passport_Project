@@ -1,14 +1,14 @@
-from pathlib import Path
 import secrets
 import urllib.parse
+from pathlib import Path
 from typing import Annotated, Any, Literal, cast
 from uuid import UUID, uuid4
 
+import httpx
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile, status
 from google.auth.transport import requests as google_requests
 from google.oauth2 import id_token
-import httpx
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -90,12 +90,36 @@ async def _email_taken(session: AsyncSession, email: str) -> bool:
     return student is not None or recruiter is not None or academician is not None or institution is not None or admin is not None
 
 
+async def _resolve_institution_id(session: AsyncSession, institution_name: str | None) -> UUID | None:
+    if not institution_name or not institution_name.strip():
+        return None
+    normalized = " ".join(institution_name.split()).casefold()
+    matches = list(
+        (
+            await session.scalars(
+                select(Institution.id).where(
+                    func.lower(func.trim(Institution.institution_name)) == normalized
+                )
+            )
+        ).all()
+    )
+    return matches[0] if len(matches) == 1 else None
+
+
 @router.post("/register/student", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
 async def register_student(payload: StudentRegistration, request: Request, session: Annotated[AsyncSession, Depends(get_session)]) -> TokenResponse:
     await enforce_rate_limit("registration", _request_subject(request), get_settings().registration_rate_limit_per_minute)
     if await _email_taken(session, payload.email):
         raise HTTPException(status.HTTP_409_CONFLICT, "An account with this email already exists.")
-    student = Student(email=payload.email.casefold(), password_hash=hash_password(payload.password), full_name=payload.full_name, university=payload.university, graduation_year=payload.graduation_year)
+    institution_id = await _resolve_institution_id(session, payload.university)
+    student = Student(
+        email=payload.email.casefold(),
+        password_hash=hash_password(payload.password),
+        full_name=payload.full_name,
+        university=payload.university,
+        institution_id=institution_id,
+        graduation_year=payload.graduation_year,
+    )
     session.add(student)
     await session.flush()
     session.add(AccountEmail(email=student.email, account_id=student.id, role=Role.student))
@@ -129,11 +153,13 @@ async def register_academician(payload: AcademicianRegistration, request: Reques
     await enforce_rate_limit("registration", _request_subject(request), get_settings().registration_rate_limit_per_minute)
     if await _email_taken(session, payload.email):
         raise HTTPException(status.HTTP_409_CONFLICT, "An account with this email already exists.")
+    institution_id = await _resolve_institution_id(session, payload.institution_name)
     academician = Academician(
         email=payload.email.casefold(),
         password_hash=hash_password(payload.password),
         full_name=payload.full_name,
         institution_name=payload.institution_name,
+        institution_id=institution_id,
         department=payload.department,
         designation=payload.designation,
         research_areas=payload.research_areas,
@@ -564,7 +590,7 @@ async def update_me(
 async def upload_my_avatar(
     principal: Annotated[Student | Recruiter | Admin | Academician | Institution, Depends(current_principal)],
     session: Annotated[AsyncSession, Depends(get_session)],
-    file: UploadFile = File(...),
+    file: Annotated[UploadFile, File(...)],
 ) -> dict[str, Any]:
     """Upload or replace the authenticated student's profile picture."""
     if not hasattr(principal, "profile_picture_url"):
@@ -714,65 +740,65 @@ async def github_exchange(
     if payload.role == "student":
         # Try by github_id first, then email
         result = await session.execute(select(Student).where(Student.github_id == gh_id))
-        user = result.scalar_one_or_none()
-        if user is None:
+        student_user = result.scalar_one_or_none()
+        if student_user is None:
             result = await session.execute(select(Student).where(Student.email == gh_email.casefold()))
-            user = result.scalar_one_or_none()
-            if user is not None:
-                user.github_id = gh_id
-                if not user.github_username:
-                    user.github_username = gh_login
+            student_user = result.scalar_one_or_none()
+            if student_user is not None:
+                student_user.github_id = gh_id
+                if not student_user.github_username:
+                    student_user.github_username = gh_login
                 await session.commit()
-        if user is None:
-            user = Student(
+        if student_user is None:
+            student_user = Student(
                 email=gh_email.casefold(),
                 password_hash=hash_password(secrets.token_urlsafe(32)),
                 full_name=gh_name,
                 github_id=gh_id,
                 github_username=gh_login,
             )
-            session.add(user)
+            session.add(student_user)
             await session.flush()
-            session.add(AccountEmail(email=user.email, account_id=user.id, role=Role.student))
+            session.add(AccountEmail(email=student_user.email, account_id=student_user.id, role=Role.student))
             try:
                 await session.commit()
-                await session.refresh(user)
+                await session.refresh(student_user)
             except IntegrityError:
                 await session.rollback()
                 raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="account_already_exists")
         return TokenResponse(
-            access_token=create_access_token(user.id, Role.student),
+            access_token=create_access_token(student_user.id, Role.student),
             token_type="bearer",
             role="student",
         )
     else:  # recruiter
-        result = await session.execute(select(Recruiter).where(Recruiter.github_id == gh_id))
-        user = result.scalar_one_or_none()
-        if user is None:
-            result = await session.execute(select(Recruiter).where(Recruiter.email == gh_email.casefold()))
-            user = result.scalar_one_or_none()
-            if user is not None:
-                user.github_id = gh_id
+        rec_result = await session.execute(select(Recruiter).where(Recruiter.github_id == gh_id))
+        recruiter_user: Recruiter | None = rec_result.scalar_one_or_none()
+        if recruiter_user is None:
+            rec_email_res = await session.execute(select(Recruiter).where(Recruiter.email == gh_email.casefold()))
+            recruiter_user = rec_email_res.scalar_one_or_none()
+            if recruiter_user is not None:
+                recruiter_user.github_id = gh_id
                 await session.commit()
-        if user is None:
+        if recruiter_user is None:
             company = payload.company_name or f"{gh_name}'s Company"
-            user = Recruiter(
+            recruiter_user = Recruiter(
                 email=gh_email.casefold(),
                 password_hash=hash_password(secrets.token_urlsafe(32)),
                 company_name=company,
                 github_id=gh_id,
             )
-            session.add(user)
+            session.add(recruiter_user)
             await session.flush()
-            session.add(AccountEmail(email=user.email, account_id=user.id, role=Role.recruiter))
+            session.add(AccountEmail(email=recruiter_user.email, account_id=recruiter_user.id, role=Role.recruiter))
             try:
                 await session.commit()
-                await session.refresh(user)
+                await session.refresh(recruiter_user)
             except IntegrityError:
                 await session.rollback()
                 raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="account_already_exists")
         return TokenResponse(
-            access_token=create_access_token(user.id, Role.recruiter),
+            access_token=create_access_token(recruiter_user.id, Role.recruiter),
             token_type="bearer",
             role="recruiter",
         )

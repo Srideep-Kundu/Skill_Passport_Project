@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import os
-import tempfile
 import uuid
 
 import httpx
@@ -553,26 +551,26 @@ async def test_messaging_blocking_and_privacy_enforcement(social_env):
 
 def test_websocket_realtime_messaging_and_presence(monkeypatch, tmp_path):
     import asyncio
-    from fastapi import FastAPI
-    from sqlalchemy.pool import NullPool
+    import gc
+    from contextlib import asynccontextmanager
 
-    ws_app = FastAPI()
-    ws_app.include_router(social_api.router)
+    from fastapi import FastAPI
+    from sqlalchemy.pool import StaticPool
 
     db_file = tmp_path / "ws_test.db"
-    engine = create_async_engine(
-        f"sqlite+aiosqlite:///{db_file}",
-        future=True,
-        poolclass=NullPool,
-    )
-    SessionFactory = async_sessionmaker(engine, expire_on_commit=False, class_=AsyncSession)
     alice_id = uuid.uuid4()
     bob_id = uuid.uuid4()
 
     async def _seed_ws():
-        async with engine.begin() as conn:
+        seed_engine = create_async_engine(
+            f"sqlite+aiosqlite:///{db_file}",
+            future=True,
+            poolclass=StaticPool,
+        )
+        seed_session_factory = async_sessionmaker(seed_engine, expire_on_commit=False, class_=AsyncSession)
+        async with seed_engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
-        async with SessionFactory() as db:
+        async with seed_session_factory() as db:
             db.add_all([
                 Student(
                     id=alice_id,
@@ -590,12 +588,36 @@ def test_websocket_realtime_messaging_and_presence(monkeypatch, tmp_path):
                 ),
             ])
             await db.commit()
-        await engine.dispose()
+        await seed_engine.dispose()
 
     asyncio.run(_seed_ws())
 
+    ws_state: dict[str, object] = {}
+
+    @asynccontextmanager
+    async def ws_lifespan(_app: FastAPI):
+        ws_engine = create_async_engine(
+            f"sqlite+aiosqlite:///{db_file}",
+            future=True,
+            poolclass=StaticPool,
+        )
+        session_factory = async_sessionmaker(ws_engine, expire_on_commit=False, class_=AsyncSession)
+        ws_state["session_factory"] = session_factory
+        monkeypatch.setattr(social_api, "SessionLocal", session_factory)
+        try:
+            yield
+        finally:
+            await ws_engine.dispose()
+            gc.collect()
+            await asyncio.sleep(0.05)
+
+    ws_app = FastAPI(lifespan=ws_lifespan)
+    ws_app.include_router(social_api.router)
+
     async def override_get_session():
-        async with SessionFactory() as session:
+        session_factory = ws_state["session_factory"]
+        assert isinstance(session_factory, async_sessionmaker)
+        async with session_factory() as session:
             yield session
 
     monkeypatch.setenv("SKILL_PASSPORT_RATE_LIMITING_ENABLED", "false")
@@ -603,7 +625,6 @@ def test_websocket_realtime_messaging_and_presence(monkeypatch, tmp_path):
     monkeypatch.setenv("REDIS_URL", "")
     get_settings.cache_clear()
     ws_app.dependency_overrides[get_session] = override_get_session
-    monkeypatch.setattr(social_api, "SessionLocal", SessionFactory)
 
     alice_token = create_access_token(alice_id, Role.student.value)
     bob_token = create_access_token(bob_id, Role.student.value)

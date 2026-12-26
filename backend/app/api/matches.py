@@ -1,8 +1,10 @@
+import logging
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_session
@@ -16,6 +18,7 @@ from app.services.matching_service import (
     persisted_student_matches,
 )
 
+logger = logging.getLogger(__name__)
 router = APIRouter(tags=["matches"])
 
 
@@ -33,11 +36,12 @@ async def my_matches(
             for internship in internships:
                 try:
                     await compute_and_persist_match(session, principal.id, internship.id)
-                except Exception:
-                    pass
+                except (SQLAlchemyError, ValueError, RuntimeError) as exc:
+                    logger.warning("student_match_compute_skipped", extra={"internship_id": str(internship.id), "error": str(exc)})
             try:
                 await session.commit()
-            except Exception:
+            except SQLAlchemyError as exc:
+                logger.warning("student_match_commit_rollback", extra={"error": str(exc)})
                 await session.rollback()
             matches = await persisted_student_matches(session, principal.id)
         internship_titles = {internship.id: internship.title for internship in internships}
@@ -49,10 +53,12 @@ async def my_matches(
                         update={"internship_title": internship_titles.get(match.internship_id, "Internship Opportunity"), "is_stale": await match_is_stale(session, match)}
                     )
                 )
-            except Exception:
+            except (SQLAlchemyError, ValueError) as exc:
+                logger.warning("student_match_serialize_skipped", extra={"match_id": str(match.id), "error": str(exc)})
                 continue
         return PaginatedResponse(page=page, page_size=page_size, total=len(items), items=items[(page - 1) * page_size : page * page_size])
-    except Exception:
+    except (SQLAlchemyError, ValueError, RuntimeError) as exc:
+        logger.warning("student_matches_fetch_failed", extra={"error": str(exc)})
         return PaginatedResponse(page=page, page_size=page_size, total=0, items=[])
 
 

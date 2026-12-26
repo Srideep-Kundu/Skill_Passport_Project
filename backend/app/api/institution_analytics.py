@@ -92,7 +92,8 @@ async def get_intervention_recommendations(
     principal: Annotated[Institution | Admin, Depends(require_role("institution", "admin"))],
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> list[InterventionRecommendation]:
-    return await svc.get_intervention_recommendations(session)
+    inst_id = principal.id if isinstance(principal, Institution) else None
+    return await svc.get_intervention_recommendations(session, inst_id)
 
 
 @router.get("/interventions", response_model=list[InterventionPlanResponse])

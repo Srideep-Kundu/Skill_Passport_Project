@@ -4,6 +4,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import ColumnElement, func, select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -32,7 +33,8 @@ async def _match_response(session: AsyncSession, match: ExternalJobMatch) -> Ext
         return None
     try:
         explanation = await render_external_job_explanation(session, match.id)
-    except Exception:
+    except (SQLAlchemyError, ValueError, LookupError) as exc:
+        logger.debug("external_job_explanation_fallback", extra={"match_id": str(match.id), "error": str(exc)})
         explanation = None
     explanation_response = ExplanationResponse.model_validate(explanation) if explanation else ExplanationResponse(
         lines=[f"Match score: {float(match.final_score):.0%}"],
@@ -73,7 +75,8 @@ async def recompute_external_job_matches(
 ) -> list[ExternalJobMatchResponse]:
     try:
         matches = await recompute_external_job_matches_for_student(session, principal.id)
-    except Exception:
+    except (SQLAlchemyError, ValueError, RuntimeError) as exc:
+        logger.warning("recompute_external_job_matches_failed", extra={"error": str(exc)})
         await session.rollback()
         matches = []
     items = [await _match_response(session, m) for m in matches]
@@ -109,29 +112,15 @@ async def recommended_external_job_matches(
         if existing_count == 0:
             try:
                 await recompute_external_job_matches_for_student(session, principal.id)
-            except Exception as recompute_err:
+            except (SQLAlchemyError, ValueError, RuntimeError) as recompute_err:
                 logger.warning("external_job_matches_recompute_deferred", extra={"error": str(recompute_err)})
                 await session.rollback()
 
         filters: list[ColumnElement[bool]] = [
             ExternalJobMatch.student_id == principal.id,
             ExternalJob.is_active.is_(True),
+            ExternalJobMatch.final_score >= get_settings().external_job_min_match_score,
         ]
-        has_good_matches = bool(
-            (
-                await session.scalar(
-                    select(func.count())
-                    .select_from(ExternalJobMatch)
-                    .where(
-                        ExternalJobMatch.student_id == principal.id,
-                        ExternalJobMatch.final_score >= get_settings().external_job_min_match_score,
-                    )
-                )
-            )
-            or 0
-        )
-        if has_good_matches:
-            filters.append(ExternalJobMatch.final_score >= get_settings().external_job_min_match_score)
         if provider and provider.strip() and provider.strip().casefold() != "all":
             filters.append(ExternalJob.provider == provider.strip().casefold())
         if location and location.strip():
@@ -178,7 +167,7 @@ async def recommended_external_job_matches(
         matches = list((await session.scalars(statement.offset((page - 1) * page_size).limit(page_size))).all())
         items = [await _match_response(session, m) for m in matches]
         return PaginatedResponse(page=page, page_size=page_size, total=total, items=[item for item in items if item is not None])
-    except Exception as exc:
+    except (SQLAlchemyError, ValueError, RuntimeError) as exc:
         logger.exception("recommended_external_job_matches_error", extra={"error": str(exc)})
         return PaginatedResponse(page=page, page_size=page_size, total=0, items=[])
 

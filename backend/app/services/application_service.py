@@ -34,7 +34,7 @@ from app.services.matching_service import external_job_match_is_stale
 class ApplicationSnapshot:
     payload: dict[str, Any]
     fingerprint: str
-    resume_document_id: UUID | None
+    resume_document_id: UUID
     provider_capabilities: dict[str, bool]
     manual_apply_url: str | None
     external_job_match_id: UUID | None = None
@@ -133,23 +133,12 @@ async def build_application_snapshot(
             ExternalJobMatch.external_job_id == job.id,
         )
     )
-    if match is None:
-        from app.services.matching_service import compute_and_persist_external_job_match
-        match = await compute_and_persist_external_job_match(session, student.id, job.id)
-    if match is None:
-        from app.services.matching_service import SCORE_VERSION
-        match = ExternalJobMatch(
-            student_id=student.id,
-            external_job_id=job.id,
-            deterministic_score=0.0,
-            semantic_score=0.0,
-            verification_bonus=0.0,
-            final_score=0.0,
-            score_version=SCORE_VERSION,
-            input_fingerprint=f"direct-{student.id}-{job.id}",
-        )
-        session.add(match)
-        await session.flush()
+    if match is None or (required_match_id is not None and match.id != required_match_id):
+        raise ApplicationWorkflowError("A current recommendation is required before creating an application", 409)
+    if float(match.final_score) < get_settings().external_job_min_match_score:
+        raise ApplicationWorkflowError("Only an eligible recommendation can be used to create an application", 409)
+    if await external_job_match_is_stale(session, match):
+        raise ApplicationWorkflowError("Refresh this recommendation before creating an application", 409)
 
     resume = await session.scalar(
         select(ResumeDocument).where(
@@ -157,13 +146,15 @@ async def build_application_snapshot(
             ResumeDocument.is_active.is_(True),
         )
     )
-    resume_id = resume.id if resume is not None else None
+    if resume is None:
+        raise ApplicationWorkflowError("Select an active resume before creating an application", 409)
+    resume_id = resume.id
     resume_snapshot = {
-        "id": str(resume.id) if resume else str(student.id),
-        "original_filename": resume.original_filename if resume else "Lumina_Intel_Verified_Passport.pdf",
-        "checksum": resume.checksum if resume else "passport-verified-direct",
-        "parser_version": resume.parser_version if resume else "passport-v1",
-        "parsed_at": resume.parsed_at.isoformat() if (resume and resume.parsed_at) else datetime.now(UTC).isoformat(),
+        "id": str(resume.id),
+        "original_filename": resume.original_filename,
+        "checksum": resume.checksum,
+        "parser_version": resume.parser_version,
+        "parsed_at": resume.parsed_at.isoformat() if resume.parsed_at else None,
     }
     job_content_fingerprint = _fingerprint(
         {
@@ -227,11 +218,11 @@ def _set_snapshot(application: Application, snapshot: ApplicationSnapshot) -> No
 
 
 async def create_application_intent(session: AsyncSession, *, student: Student, external_job_id: UUID, external_job_match_id: UUID | None = None) -> Application:
-    exists = await session.scalar(select(Application).where(Application.student_id == student.id, Application.external_job_id == external_job_id))
+    exists = await session.scalar(select(Application.id).where(Application.student_id == student.id, Application.external_job_id == external_job_id))
     if exists is not None:
-        return exists
+        raise ApplicationWorkflowError("An application record already exists for this job", 409)
     snapshot = await build_application_snapshot(session, student=student, external_job_id=external_job_id, required_match_id=external_job_match_id)
-    resolved_match_id = snapshot.external_job_match_id or external_job_match_id
+    resolved_match_id = snapshot.external_job_match_id if snapshot.external_job_match_id is not None else external_job_match_id
     application = Application(
         student_id=student.id,
         external_job_id=external_job_id,
