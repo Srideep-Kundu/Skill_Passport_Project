@@ -15,6 +15,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY app ./app
 COPY alembic ./alembic
 COPY alembic.ini ./alembic.ini
+COPY pyproject.toml ./pyproject.toml
 COPY seed ./seed
 
 RUN mkdir -p /app/uploads/resumes /app/uploads/linkedin /app/uploads/avatars && chown -R appuser:appuser /app/uploads

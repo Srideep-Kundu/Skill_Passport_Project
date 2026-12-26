@@ -1,5 +1,5 @@
 from datetime import UTC, datetime
-from typing import Any, Generic, Literal, TypeVar
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, field_validator
@@ -576,10 +576,7 @@ class ExternalJobSyncAllResponse(APIModel):
     synced_at: datetime
 
 
-ItemT = TypeVar("ItemT")
-
-
-class PaginatedResponse(APIModel, Generic[ItemT]):
+class PaginatedResponse[ItemT](APIModel):
     page: int
     page_size: int
     total: int
