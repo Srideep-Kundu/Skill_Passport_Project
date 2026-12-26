@@ -118,7 +118,7 @@ export function DigiLockerVerification({ token, onEvidenceImported }: DigiLocker
       setShowConnectModal(false);
       setReferenceId(null);
       setOtpInput("");
-      toast.success("Aadhaar Identity verified with live UIDAI cryptographic proof.");
+      toast.success("Aadhaar OTP verified. DigiLocker credential verification is separate and currently unavailable.");
       void loadStatusAndDocs();
     } catch (err) {
       toast.error(errorMessage(err, "Invalid OTP or verification expired. Try again."));
@@ -132,7 +132,7 @@ export function DigiLockerVerification({ token, onEvidenceImported }: DigiLocker
       setIsUnlinking(true);
       const unlinkedRes = await api.unlinkDigiLocker(token);
       setStatus(unlinkedRes);
-      toast.success("DigiLocker unlinked. Previously imported evidence records remain verified.");
+      toast.success("Account unlinked. Existing evidence records were not modified.");
     } catch (err) {
       toast.error(errorMessage(err, "Failed to unlink DigiLocker"));
     } finally {
@@ -143,9 +143,15 @@ export function DigiLockerVerification({ token, onEvidenceImported }: DigiLocker
   const handleImport = async (doc: DigiLockerDocument) => {
     try {
       setImportingDocId(doc.doc_id);
-      await api.importDigiLockerCredential(doc.doc_id, token);
+      const res = await api.importDigiLockerCredential(doc.doc_id, token);
       setImportedSuccessDocIds((prev) => new Set(prev).add(doc.doc_id));
-      toast.success(`Imported "${doc.title}" with 1.00x verification multiplier.`);
+      if (res.provider_verified && res.signature_verified && res.verification_tier === "verified") {
+        toast.success(`Imported "${doc.title}" with 1.00x verification multiplier.`);
+      } else {
+        toast.success(
+          res.message || `Imported "${doc.title}" as unverified${res.is_simulated ? " (simulated demo)" : ""}.`
+        );
+      }
       if (onEvidenceImported) {
         onEvidenceImported();
       }
@@ -181,9 +187,15 @@ export function DigiLockerVerification({ token, onEvidenceImported }: DigiLocker
                   DigiLocker & Real-Time Aadhaar Verification Gateway
                 </h3>
                 {status?.is_linked ? (
-                  <span className="inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-wider text-[#4F6F5A] bg-[rgba(79,111,90,0.10)] border border-[#4F6F5A]/30 px-2 py-0.5 rounded-full font-bold">
-                    <CheckCircle2 className="h-3 w-3" /> Live Aadhaar Verified ({status.masked_aadhaar || "XXXX-XXXX-3821"})
-                  </span>
+                  status.provider_verified ? (
+                    <span className="inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-wider text-[#4F6F5A] bg-[rgba(79,111,90,0.10)] border border-[#4F6F5A]/30 px-2 py-0.5 rounded-full font-bold">
+                      <CheckCircle2 className="h-3 w-3" /> Verified ({status.masked_aadhaar || "Masked"})
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-wider text-[#B08D57] bg-[rgba(176,141,87,0.10)] border border-[#B08D57]/30 px-2 py-0.5 rounded-full font-bold">
+                      {status.is_simulated ? "Linked (Simulated Demo — Unverified)" : "Linked (Unverified — Not Provider-Verified)"}
+                    </span>
+                  )
                 ) : (
                   <span className="inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-wider text-[#B08D57] bg-[rgba(176,141,87,0.10)] border border-[#B08D57]/30 px-2 py-0.5 rounded-full font-bold">
                     Live UIDAI Gateway Ready
@@ -191,7 +203,7 @@ export function DigiLockerVerification({ token, onEvidenceImported }: DigiLocker
                 )}
               </div>
               <p className="text-xs text-[#475569] mt-1 max-w-2xl leading-relaxed">
-                Verify your identity in real time with <strong className="text-[#111827]">live UIDAI SMS OTP verification</strong>. Import authenticated NPTEL certificates, university grade transcripts, and AICTE diplomas with a guaranteed <strong className="text-[#111827]">1.00× Verification Multiplier</strong>.
+                Verify your identity with <strong className="text-[#111827]">live UIDAI SMS OTP verification</strong>. Aadhaar OTP verification confirms identity linkage only and does not verify DigiLocker credentials. Simulated demo credentials are unverified and do not receive a 1.00× verification multiplier.
               </p>
             </div>
           </div>
@@ -234,7 +246,7 @@ export function DigiLockerVerification({ token, onEvidenceImported }: DigiLocker
             <span>DPDP Act 2023: <strong>256-Bit SHA-256 Masked (No Plaintext Stored)</strong></span>
           </div>
           <div>
-            <span>Confidence Multiplier: <strong className="text-[#4F6F5A]">1.00× (Zero Discount)</strong></span>
+            <span>Simulated Credentials: <strong className="text-[#B08D57]">Unverified (No 1.00× Multiplier)</strong></span>
           </div>
         </div>
       </div>
@@ -320,9 +332,15 @@ export function DigiLockerVerification({ token, onEvidenceImported }: DigiLocker
                 </div>
 
                 <div className="pt-2 border-t border-[#E5E1D8] flex items-center justify-between">
-                  <span className="font-mono text-[10px] text-[#4F6F5A] font-bold inline-flex items-center gap-1">
-                    <CheckCircle2 className="h-3 w-3" /> 1.00× Verified Multiplier
-                  </span>
+                  {doc.metadata.signature_verified && !doc.metadata.simulated ? (
+                    <span className="font-mono text-[10px] text-[#4F6F5A] font-bold inline-flex items-center gap-1">
+                      <CheckCircle2 className="h-3 w-3" /> 1.00× Verified Multiplier
+                    </span>
+                  ) : (
+                    <span className="font-mono text-[10px] text-[#B08D57] font-bold inline-flex items-center gap-1">
+                      {doc.metadata.simulated ? "Simulated Demo (Unverified)" : "Unverified Credential"}
+                    </span>
+                  )}
 
                   <LiquidGlassButton
                     disabled={isImporting || isSuccess}
