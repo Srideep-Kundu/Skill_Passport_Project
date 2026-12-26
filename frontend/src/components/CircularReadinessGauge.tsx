@@ -1,4 +1,5 @@
 import { motion } from "framer-motion";
+import { useTheme } from "../theme/ThemeContext";
 
 interface CircularReadinessGaugeProps {
   readinessScore: number; // 0 - 100 (Outer ring - Electric Blue)
@@ -12,6 +13,7 @@ export function CircularReadinessGauge({
   label = "READINESS",
   size = 180,
 }: CircularReadinessGaugeProps) {
+  const { isDarkMode } = useTheme();
   const strokeWidth = 5;
   const center = size / 2;
 
@@ -38,7 +40,7 @@ export function CircularReadinessGauge({
       <svg
         width={size}
         height={size}
-        className="absolute inset-0 h-full w-full transform -rotate-90 drop-shadow-[0_0_12px_rgba(59,130,246,0.25)]"
+        className="absolute inset-0 h-full w-full transform -rotate-90"
       >
         {/* Outer Background Track */}
         <circle
@@ -46,17 +48,17 @@ export function CircularReadinessGauge({
           cy={center}
           r={outerRadius}
           fill="transparent"
-          stroke="#E5E1D8"
+          stroke={isDarkMode ? "#141414" : "#EDE3DC"}
           strokeWidth={strokeWidth}
         />
 
-        {/* Outer Dynamic Ring (Warm Luxury Gold) */}
+        {/* Outer Dynamic Ring */}
         <motion.circle
           cx={center}
           cy={center}
           r={outerRadius}
           fill="transparent"
-          stroke="url(#warmGoldGaugeGradient)"
+          stroke={isDarkMode ? "url(#abyssCopperGaugeGradient)" : "url(#metallicCopperGaugeGradient)"}
           strokeWidth={strokeWidth}
           strokeDasharray={outerCircumference}
           initial={{ strokeDashoffset: outerCircumference }}
@@ -67,9 +69,13 @@ export function CircularReadinessGauge({
 
         {/* Gradient */}
         <defs>
-          <linearGradient id="warmGoldGaugeGradient" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor="#D4AF37" />
-            <stop offset="100%" stopColor="#B08D57" />
+          <linearGradient id="metallicCopperGaugeGradient" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#B87333" />
+            <stop offset="100%" stopColor="#955025" />
+          </linearGradient>
+          <linearGradient id="abyssCopperGaugeGradient" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#63331C" />
+            <stop offset="100%" stopColor="#A66B46" />
           </linearGradient>
         </defs>
       </svg>

@@ -13,16 +13,19 @@ import { EditorialButton, EditorialTextTabs } from "./ui/EditorialPrimitives";
 
 interface Props {
   token: string;
+  section?: "mentorship" | "challenges";
 }
 
-export function CollaborationHub({ token }: Props) {
+export function CollaborationHub({ token, section }: Props) {
   const [sessions, setSessions] = useState<MentorshipSession[]>([]);
   const [challenges, setChallenges] = useState<InnovationChallenge[]>([]);
   const [registeredChallengeIds, setRegisteredChallengeIds] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState(true);
   const [registeringId, setRegisteringId] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<string>("mentorship");
+  const [activeTab, setActiveTab] = useState<string>(section ?? "mentorship");
   const [bookedSessions, setBookedSessions] = useState<Record<string, boolean>>({});
+
+  const effectiveTab = section ?? activeTab;
 
   const loadData = useCallback(async () => {
     try {
@@ -76,18 +79,20 @@ export function CollaborationHub({ token }: Props) {
 
   return (
     <div className="space-y-6 font-sans">
-      <EditorialTextTabs
-        tabs={tabs}
-        activeTab={activeTab}
-        onChange={setActiveTab}
-      />
+      {!section && (
+        <EditorialTextTabs
+          tabs={tabs}
+          activeTab={effectiveTab}
+          onChange={setActiveTab}
+        />
+      )}
 
       {loading ? (
         <div className="p-12 text-center border border-[#E5E1D8] bg-[#FFFFFF] rounded-md">
           <div className="inline-block animate-spin h-6 w-6 border-2 border-[#E5E1D8] border-t-white rounded-full mb-3" />
           <p className="font-mono text-xs text-[#64748B]">Loading collaboration network...</p>
         </div>
-      ) : activeTab === "mentorship" ? (
+      ) : effectiveTab === "mentorship" ? (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
           {sessions.map((s) => {
             const isBooked = bookedSessions[s.id];

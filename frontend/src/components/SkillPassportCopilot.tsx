@@ -169,9 +169,9 @@ export function SkillPassportCopilot({
             onClick={handleToggle}
             aria-label="Open Lumina Intel Copilot"
             title="Open Lumina Intel Copilot"
-            className="h-13 w-13 rounded-full border border-[#E5E1D8] bg-[#0B0B0A] text-[#FFFFFF] flex items-center justify-center cursor-pointer transition-all hover:scale-108 shadow-[0_10px_35px_rgba(17,24,39,0.25)] hover:border-[#B08D57]"
+            className="h-13 w-13 rounded-full border border-[var(--border)] bg-[var(--primary-action)] hover:bg-[var(--primary-action-hover)] text-[var(--primary-action-text)] flex items-center justify-center cursor-pointer transition-colors"
           >
-            <Bot className="h-6 w-6 text-[#B08D57]" aria-hidden="true" />
+            <Bot className="h-6 w-6 text-white" aria-hidden="true" />
           </motion.button>
         </div>
       )}
@@ -188,19 +188,19 @@ export function SkillPassportCopilot({
               animate={prefersReducedMotion ? { opacity: 1 } : { opacity: 1, y: 0, scale: 1 }}
               exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 20, scale: 0.96 }}
               transition={{ duration: 0.2 }}
-              className="w-full h-full bg-[#FFFFFF] border border-[#E5E1D8] rounded-[16px] shadow-[0_20px_50px_rgba(17,24,39,0.15)] flex flex-col overflow-hidden text-[#111827] font-sans"
+              className="lumina-elevated w-full h-full bg-[var(--surface-elevated)] border border-[var(--border)] rounded-[12px] flex flex-col overflow-hidden text-[var(--text-primary)] font-sans"
             >
-              {/* Header matching Screenshot 3 */}
-              <div className="p-3.5 border-b border-[#27272A] flex items-center justify-between shrink-0 bg-[#18181B] text-white">
+              {/* Header */}
+              <div className="p-3.5 border-b border-[var(--divider)] flex items-center justify-between shrink-0 bg-[var(--bg1)] text-[var(--text-primary)]">
                 <div className="flex items-center gap-2.5">
-                  <div className="h-7 w-7 rounded bg-[#FCFBF9] border border-white/20 flex items-center justify-center p-0.5 shrink-0 shadow-xs">
+                  <div className="h-7 w-7 rounded bg-[var(--surface-elevated)] border border-[var(--border)] flex items-center justify-center p-0.5 shrink-0">
                     <img src="/branding/favicon.svg" alt="Lumina Intel" className="h-full w-full object-contain" />
                   </div>
                   <div className="flex items-baseline gap-2">
-                    <h3 className="text-sm font-semibold text-white tracking-tight">
+                    <h3 className="text-sm font-semibold text-[var(--text-primary)] tracking-tight">
                       Lumina Intel
                     </h3>
-                    <span className="text-[11px] text-[#A1A1AA] font-mono">
+                    <span className="text-[11px] text-[var(--text-primary)] opacity-80 font-mono">
                       Platform Copilot
                     </span>
                   </div>
@@ -209,14 +209,14 @@ export function SkillPassportCopilot({
                   type="button"
                   onClick={handleClose}
                   aria-label="Close Copilot"
-                  className="p-1 rounded-md text-[#A1A1AA] hover:text-white hover:bg-white/10 cursor-pointer transition-colors"
+                  className="p-1 rounded-md text-[var(--text-primary)] hover:bg-black/10 cursor-pointer transition-colors"
                 >
                   <X className="h-4 w-4" />
                 </button>
               </div>
 
               {/* Chat Body */}
-              <div className="flex-1 overflow-y-auto p-4 space-y-4 text-xs font-sans bg-[#FFFFFF]">
+              <div className="flex-1 overflow-y-auto p-4 space-y-4 text-xs font-sans bg-[var(--surface-elevated)]">
                 {messages.map((m) => (
                   <div
                     key={m.id}
@@ -225,29 +225,29 @@ export function SkillPassportCopilot({
                     }`}
                   >
                     {m.sender === "copilot" && (
-                      <div className="h-6 w-6 rounded-full border border-[#B08D57]/40 bg-[rgba(176,141,87,0.12)] text-[#B08D57] flex items-center justify-center shrink-0 mt-0.5 font-bold">
+                      <div className="h-6 w-6 rounded-full border border-[var(--accent)]/40 bg-[var(--accent-tint)] text-[var(--accent-light)] flex items-center justify-center shrink-0 mt-0.5 font-bold">
                         <span className="font-mono text-[8px]" aria-hidden="true">SP</span>
                       </div>
                     )}
 
                     <div
-                      className={`max-w-[84%] rounded-[14px] p-3.5 space-y-2 leading-relaxed ${
+                      className={`max-w-[84%] rounded-[12px] p-3.5 space-y-2 leading-relaxed ${
                         m.sender === "user"
-                          ? "bg-[#0B0B0A] text-[#FFFFFF] font-medium"
-                          : "border border-[#E5E1D8] bg-[#F7F5F0] text-[#111827]"
+                          ? "bg-[var(--primary-action)] text-[var(--primary-action-text)] font-medium"
+                          : "border border-[var(--border)] bg-[var(--bg2)] text-[var(--text-primary)]"
                       }`}
                     >
                       <p className="whitespace-pre-line text-xs">{m.text}</p>
 
                       {/* Sources grounding badges */}
                       {m.sources && m.sources.length > 0 && (
-                        <div className="pt-2 border-t border-[#E5E1D8] flex flex-wrap gap-1 font-mono">
+                        <div className="pt-2 border-t border-[var(--border)] flex flex-wrap gap-1 font-mono">
                           {m.sources.map((s, idx) => (
                             <span
                               key={idx}
-                              className="text-[9px] uppercase px-2 py-0.5 rounded-full border border-[#E5E1D8] bg-[#FFFFFF] text-[#64748B] flex items-center gap-1 font-semibold"
+                              className="text-[9px] uppercase px-2 py-0.5 rounded-full border border-[var(--border)] bg-[var(--surface-elevated)] text-[var(--text-muted)] flex items-center gap-1 font-semibold"
                             >
-                              <ShieldCheck className="h-2.5 w-2.5 text-[#4F6F5A]" />
+                              <ShieldCheck className="h-2.5 w-2.5 text-[var(--success)]" />
                               {s}
                             </span>
                           ))}
@@ -261,10 +261,10 @@ export function SkillPassportCopilot({
                             <button
                               key={idx}
                               onClick={() => handleActionClick(act)}
-                              className="text-[10px] px-3 py-1 rounded-full border border-[#E5E1D8] bg-[#FFFFFF] text-[#111827] hover:border-[#B08D57] transition-colors cursor-pointer flex items-center gap-1 font-medium shadow-2xs"
+                              className="text-[10px] px-3 py-1 rounded-lg border border-[var(--border)] bg-[var(--surface-elevated)] text-[var(--text-primary)] hover:border-[var(--accent)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer flex items-center gap-1 font-medium"
                             >
                               <span>{act.label}</span>
-                              <ArrowRight className="h-2.5 w-2.5 text-[#B08D57]" />
+                              <ArrowRight className="h-2.5 w-2.5 text-[var(--accent-light)]" />
                             </button>
                           ))}
                         </div>
@@ -272,7 +272,7 @@ export function SkillPassportCopilot({
                     </div>
 
                     {m.sender === "user" && (
-                      <div className="h-6 w-6 rounded-full border border-[#E5E1D8] bg-[#0B0B0A] text-white flex items-center justify-center shrink-0 mt-0.5">
+                      <div className="h-6 w-6 rounded-full border border-[var(--primary-action)] bg-[var(--primary-action)] text-white flex items-center justify-center shrink-0 mt-0.5">
                         <User className="h-3 w-3" />
                       </div>
                     )}
@@ -280,8 +280,8 @@ export function SkillPassportCopilot({
                 ))}
 
                 {loading && (
-                  <div className="flex gap-2 items-center text-[#64748B] text-xs font-mono">
-                    <div className="h-3.5 w-3.5 rounded-full border-2 border-[#B08D57] border-t-transparent animate-spin" />
+                  <div className="flex gap-2 items-center text-[var(--text-muted)] text-xs font-mono">
+                    <div className="h-3.5 w-3.5 rounded-full border-2 border-[var(--accent)] border-t-transparent animate-spin" />
                     <span>Retrieving verified records...</span>
                   </div>
                 )}
@@ -290,12 +290,12 @@ export function SkillPassportCopilot({
               </div>
 
               {/* Quick Prompts */}
-              <div className="px-4 py-2.5 border-t border-[#E5E1D8] bg-[#F7F5F0] flex gap-1.5 overflow-x-auto text-[10px] font-mono shrink-0">
+              <div className="px-4 py-2.5 border-t border-[var(--border)] bg-[var(--bg1)] flex gap-1.5 overflow-x-auto text-[10px] font-mono shrink-0">
                 {QUICK_PROMPTS.map((qp, idx) => (
                   <button
                     key={idx}
                     onClick={() => void handleSend(qp)}
-                    className="whitespace-nowrap px-3 py-1 rounded-full border border-[#E5E1D8] bg-[#FFFFFF] text-[#475569] hover:text-[#111827] hover:border-[#B08D57] transition-all cursor-pointer shrink-0 shadow-2xs"
+                    className="whitespace-nowrap px-3 py-1 rounded-lg border border-[var(--border)] bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--accent)] transition-colors cursor-pointer shrink-0"
                   >
                     {qp}
                   </button>
@@ -303,7 +303,7 @@ export function SkillPassportCopilot({
               </div>
 
               {/* Input Bar */}
-              <div className="p-3 border-t border-[#E5E1D8] shrink-0 bg-[#FFFFFF]">
+              <div className="p-3 border-t border-[var(--border)] shrink-0 bg-[var(--surface-elevated)]">
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();
@@ -317,13 +317,13 @@ export function SkillPassportCopilot({
                     value={input}
                     onChange={(e) => setInput(e.target.value)}
                     placeholder="Ask Copilot about skills, readiness, jobs..."
-                    className="flex-1 px-3.5 py-2 bg-[#F7F5F0] border border-[#E5E1D8] rounded-lg text-xs text-[#111827] placeholder:text-[#64748B] focus:outline-none focus:border-[#B08D57]"
+                    className="flex-1 px-3.5 py-2 bg-[var(--bg2)] border border-[var(--border)] rounded-lg text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--focus-ring)]"
                   />
                   <button
                     type="submit"
                     aria-label="Send message"
                     disabled={!input.trim() || loading}
-                    className="h-8 w-8 rounded-lg bg-[#0B0B0A] hover:bg-[#111827] disabled:opacity-40 text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                    className="h-8 w-8 rounded-lg bg-[var(--primary-action)] hover:bg-[var(--primary-action-hover)] disabled:opacity-40 text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
                   >
                     <Send className="h-3.5 w-3.5" />
                   </button>

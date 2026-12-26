@@ -10,6 +10,30 @@ export interface AccountPreferences {
   preferred_locale: string | null;
 }
 
+export interface AuthenticatedUser {
+  id: string;
+  email: string;
+  role: Role;
+  preferred_locale: string | null;
+  full_name?: string | null;
+  university?: string | null;
+  graduation_year?: number | null;
+  github_username?: string | null;
+  recruiter_evidence_consent?: boolean;
+  profile_picture_url?: string | null;
+  company_name?: string | null;
+  institution_name?: string | null;
+  department?: string | null;
+  designation?: string | null;
+}
+
+export interface StudentProfileUpdate {
+  full_name?: string | null;
+  university?: string | null;
+  graduation_year?: number | null;
+  company_name?: string | null;
+}
+
 export interface StudentRegistration {
   email: string;
   password: string;
@@ -2144,6 +2168,420 @@ export interface TrainingProgramUpdateInput {
   preparation_tasks?: Array<{ id: string; title: string; status: string }>;
   confirmed_funding?: number;
   campaign_metrics?: Record<string, number>;
+}
+
+// ---------------------------------------------------------------------------
+// Social Networking Module Types
+// ---------------------------------------------------------------------------
+
+export type SocialVisibility = "public" | "connections" | "institution" | "private";
+export type SocialConnectionPolicy = "everyone" | "same_institution" | "mutual_connections" | "nobody";
+export type SocialMessagePolicy = "everyone" | "connections_only" | "message_requests" | "nobody";
+export type SocialPostType =
+  | "text"
+  | "media"
+  | "link"
+  | "poll"
+  | "project_showcase"
+  | "achievement"
+  | "collaboration"
+  | "skill_exchange"
+  | "feedback_request"
+  | "repost";
+export type SocialReactionType = "appreciate" | "celebrate" | "insightful" | "support" | "curious";
+
+export interface SocialPrivacyPreferences {
+  student_id: string;
+  profile_visibility: SocialVisibility;
+  default_post_visibility: SocialVisibility;
+  connection_request_policy: SocialConnectionPolicy;
+  message_policy: SocialMessagePolicy;
+  show_activity_status: boolean;
+  show_read_receipts: boolean;
+  discoverable: boolean;
+  notification_preferences: Record<string, boolean>;
+  updated_at: string;
+}
+
+export interface SocialPrivacyPreferencesUpdate {
+  profile_visibility?: SocialVisibility;
+  default_post_visibility?: SocialVisibility;
+  connection_request_policy?: SocialConnectionPolicy;
+  message_policy?: SocialMessagePolicy;
+  show_activity_status?: boolean;
+  show_read_receipts?: boolean;
+  discoverable?: boolean;
+  notification_preferences?: Record<string, boolean>;
+}
+
+export interface SocialBlockedUser {
+  student_id: string;
+  full_name: string;
+  university?: string | null;
+  profile_picture_url?: string | null;
+  blocked_at: string;
+}
+
+export interface SocialAuthorSummary {
+  id: string;
+  full_name: string;
+  profile_picture_url?: string | null;
+  university?: string | null;
+  graduation_year?: number | null;
+  headline?: string | null;
+  verified_skills_count: number;
+  is_online: boolean;
+}
+
+export interface SocialEvidenceSelectable {
+  source_kind: string;
+  source_id: string;
+  title: string;
+  subtitle?: string | null;
+  verification_tier: string;
+  external_url?: string | null;
+  verified_date?: string | null;
+  skill_name?: string | null;
+}
+
+export interface SocialCareerMilestoneSelectable {
+  milestone_kind: string;
+  source_id: string;
+  title: string;
+  subtitle?: string | null;
+  achieved_at?: string | null;
+  verification_tier: string;
+  external_url?: string | null;
+}
+
+export interface SocialEvidenceCard {
+  id: string;
+  source_kind: string;
+  source_id?: string | null;
+  verification_tier: string;
+  snapshot_json: Record<string, unknown>;
+}
+
+export interface SocialMediaAttachment {
+  id: string;
+  media_kind: "image" | "video" | "document";
+  original_filename: string;
+  mime_type: string;
+  size_bytes: number;
+  download_url: string;
+  thumbnail_url?: string | null;
+  created_at: string;
+}
+
+export interface SocialPollOption {
+  id: string;
+  option_index: number;
+  label: string;
+  votes_count: number;
+  voted_by_me: boolean;
+}
+
+export interface SocialCollaborationApplication {
+  id: string;
+  collaboration_id: string;
+  applicant: SocialAuthorSummary;
+  desired_role: string;
+  pitch: string;
+  status: string;
+  reviewer_note?: string | null;
+  created_at: string;
+}
+
+export interface SocialCollaborationDetail {
+  id: string;
+  post_id: string;
+  project_title: string;
+  collaboration_type: string;
+  required_skills: string[];
+  available_roles: string[];
+  team_size: number;
+  deadline?: string | null;
+  existing_members: Array<{ id?: string; name: string; role?: string }>;
+  status: string;
+  applications_count: number;
+  my_application_status?: string | null;
+  applications: SocialCollaborationApplication[];
+}
+
+export interface SocialSkillExchangeRequest {
+  id: string;
+  offer_id: string;
+  requester: SocialAuthorSummary;
+  offered_skill: string;
+  requested_skill: string;
+  message: string;
+  status: string;
+  created_at: string;
+}
+
+export interface SocialSkillExchangeOffer {
+  id: string;
+  post_id?: string | null;
+  student?: SocialAuthorSummary | null;
+  teach_skills: string[];
+  learn_skills: string[];
+  experience_level: string;
+  availability: string;
+  preferred_contact: string;
+  status: string;
+  compatibility_reason?: string | null;
+  my_request_status?: string | null;
+  requests: SocialSkillExchangeRequest[];
+}
+
+export interface SocialFeedbackRequest {
+  id: string;
+  post_id: string;
+  category: string;
+  target_ref_id?: string | null;
+  target_url?: string | null;
+  status: string;
+  helpful_comment_id?: string | null;
+}
+
+export interface SocialPostRepostPreview {
+  id: string;
+  author: SocialAuthorSummary;
+  post_type: string;
+  title?: string | null;
+  content: string;
+  created_at: string;
+  metadata_json: Record<string, unknown>;
+}
+
+export interface SocialPost {
+  id: string;
+  author: SocialAuthorSummary;
+  post_type: SocialPostType;
+  title?: string | null;
+  content: string;
+  visibility: SocialVisibility;
+  is_draft: boolean;
+  hashtags: string[];
+  mentions: string[];
+  link_url?: string | null;
+  link_preview?: { url: string; title: string; description: string; domain: string } | null;
+  metadata_json: Record<string, unknown>;
+  media: SocialMediaAttachment[];
+  evidence_items: SocialEvidenceCard[];
+  poll_options: SocialPollOption[];
+  collaboration?: SocialCollaborationDetail | null;
+  skill_exchange?: SocialSkillExchangeOffer | null;
+  feedback_request?: SocialFeedbackRequest | null;
+  repost_of?: SocialPostRepostPreview | null;
+  reaction_counts: Record<string, number>;
+  total_reactions: number;
+  my_reaction?: string | null;
+  comments_count: number;
+  reposts_count: number;
+  is_bookmarked: boolean;
+  is_following_discussion: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SocialFeedPage {
+  items: SocialPost[];
+  next_cursor?: string | null;
+  has_more: boolean;
+}
+
+export interface SocialPostCreateInput {
+  post_type: SocialPostType;
+  title?: string | null;
+  content: string;
+  visibility?: SocialVisibility;
+  is_draft?: boolean;
+  media_ids?: string[];
+  link_url?: string | null;
+  poll_options?: string[];
+  evidence_attachments?: Array<{ source_kind: string; source_id: string }>;
+  collaboration?: {
+    project_title: string;
+    collaboration_type: "hackathon" | "academic" | "research" | "open_source" | "startup";
+    required_skills: string[];
+    available_roles: string[];
+    team_size: number;
+    deadline?: string | null;
+  };
+  skill_exchange?: {
+    teach_skills: string[];
+    learn_skills: string[];
+    experience_level: "beginner" | "intermediate" | "advanced";
+    availability: string;
+    preferred_contact: "lumina_messages" | "scheduled_call" | "async_review";
+  };
+  feedback_request?: {
+    category: "resume" | "github_project" | "portfolio" | "academic_project" | "professional_dev";
+    target_ref_id?: string | null;
+    target_url?: string | null;
+  };
+  repost_of_id?: string | null;
+  metadata_json?: Record<string, unknown>;
+}
+
+export interface SocialComment {
+  id: string;
+  post_id: string;
+  author: SocialAuthorSummary;
+  parent_comment_id?: string | null;
+  content: string;
+  is_helpful: boolean;
+  reaction_counts: Record<string, number>;
+  reacted_by_me: boolean;
+  replies: SocialComment[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SocialNetworkUser {
+  id: string;
+  full_name: string;
+  profile_picture_url?: string | null;
+  university?: string | null;
+  graduation_year?: number | null;
+  headline?: string | null;
+  target_roles: string[];
+  top_skills: string[];
+  verified_skills_count: number;
+  mutual_connections_count: number;
+  recommendation_reasons: string[];
+  match_score: number;
+  connection_status: "none" | "pending_sent" | "pending_received" | "connected";
+  connection_id?: string | null;
+  is_following: boolean;
+  is_follower: boolean;
+  is_online: boolean;
+}
+
+export interface SocialConnectionRequestItem {
+  id: string;
+  requester: SocialNetworkUser;
+  recipient: SocialNetworkUser;
+  status: string;
+  message?: string | null;
+  created_at: string;
+}
+
+export interface SocialNetworkOverview {
+  suggested: SocialNetworkUser[];
+  connections: SocialNetworkUser[];
+  received_requests: SocialConnectionRequestItem[];
+  sent_requests: SocialConnectionRequestItem[];
+  followers: SocialNetworkUser[];
+  following: SocialNetworkUser[];
+}
+
+export interface SocialPublicProfile {
+  id: string;
+  full_name: string;
+  profile_picture_url?: string | null;
+  profile_visibility: SocialVisibility;
+  university?: string | null;
+  graduation_year?: number | null;
+  headline?: string | null;
+  career_goals?: Record<string, unknown> | null;
+  verified_skills: Array<{
+    skill_name: string;
+    category: string;
+    verification_tier: string;
+    confidence: number;
+  }>;
+  achievements: Array<{
+    id: string;
+    title: string;
+    achievement_type: string;
+    issuer_organization: string;
+    verification_status: string;
+    issue_date: string;
+  }>;
+  recent_posts: SocialPost[];
+  mutual_connections_count: number;
+  connection_status: "none" | "pending_sent" | "pending_received" | "connected" | "self";
+  connection_id?: string | null;
+  is_following: boolean;
+  is_online: boolean;
+  can_message: boolean;
+  restricted_notice?: string | null;
+}
+
+export interface SocialMessageReactionSummary {
+  emoji: string;
+  count: number;
+  reacted_by_me: boolean;
+}
+
+export interface SocialMessage {
+  id: string;
+  conversation_id: string;
+  sender_id: string;
+  client_message_id?: string | null;
+  body: string;
+  reply_to?: {
+    id: string;
+    sender_id: string;
+    sender_name: string;
+    body: string;
+    is_deleted: boolean;
+  } | null;
+  attachments: SocialMediaAttachment[];
+  reactions: SocialMessageReactionSummary[];
+  edited_at?: string | null;
+  deleted_for_everyone: boolean;
+  delivered_at?: string | null;
+  read_by_recipient: boolean;
+  created_at: string;
+}
+
+export interface SocialConversation {
+  id: string;
+  peer: SocialAuthorSummary;
+  request_status: string;
+  initiated_by_id: string;
+  is_request_for_me: boolean;
+  muted: boolean;
+  archived: boolean;
+  unread_count: number;
+  last_message?: SocialMessage | null;
+  last_message_at?: string | null;
+  updated_at: string;
+}
+
+export interface SocialMessagesPage {
+  conversation: SocialConversation;
+  messages: SocialMessage[];
+  next_cursor?: string | null;
+  has_more: boolean;
+}
+
+export interface SocialNotificationItem {
+  id: string;
+  actor?: SocialAuthorSummary | null;
+  notification_type: string;
+  entity_type?: string | null;
+  entity_id?: string | null;
+  title: string;
+  body: string;
+  action_url?: string | null;
+  is_read: boolean;
+  created_at: string;
+}
+
+export interface SocialNotificationsList {
+  items: SocialNotificationItem[];
+  unread_count: number;
+}
+
+export interface SocialDiscoveryPanel {
+  suggested_connections: SocialNetworkUser[];
+  collaboration_opportunities: SocialPost[];
+  compatible_skill_exchanges: SocialSkillExchangeOffer[];
+  trending_discussions: SocialPost[];
 }
 
 

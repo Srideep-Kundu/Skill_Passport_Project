@@ -19,7 +19,11 @@ import { EmptyState, ErrorState, LoadingState } from "../components/AsyncState";
 import { TypewriterText } from "../components/TypewriterText";
 import { TypewriterReveal } from "../components/TypewriterReveal";
 import { diagonalPageVariants, reducedMotionVariants, pageAssemblyItemVariants } from "../theme/motion";
-import type { RecruiterTab } from "../App";
+import {
+  getRecruiterRouteMeta,
+  resolveRecruiterRoute,
+  type RecruiterTab,
+} from "../navigation/recruiterNavigation";
 import { EditorialCard, EditorialButton, LiquidGlassButton } from "../components/ui/EditorialPrimitives";
 
 const MatchExplanationPanel = lazy(async () => ({
@@ -67,7 +71,7 @@ function TabLoadingFallback() {
   );
 }
 
-const recruiterHeaderMap: Record<RecruiterTab, { title: string; subtitle: string }> = {
+const recruiterHeaderMap: Partial<Record<RecruiterTab, { title: string; subtitle: string }>> = {
   overview: {
     title: "Evidence-Based Talent Intelligence Platform",
     subtitle: "Real-time candidate discovery, verified skill provenance, and deterministic matching without demographic bias.",
@@ -143,6 +147,16 @@ export function RecruiterDashboard({
   const [explanation, setExplanation] = useState<MatchExplanation | null>(null);
   const [internshipPage, setInternshipPage] = useState(1);
   const [internshipTotal, setInternshipTotal] = useState(0);
+  const [internshipViewMode, setInternshipViewMode] = useState<"postings" | "pipeline">("postings");
+
+  const isLegacyPipelineView = activeTab === "pipeline";
+  const resolvedRoute = resolveRecruiterRoute(activeTab);
+  const routeMeta = getRecruiterRouteMeta(resolvedRoute);
+  const effectiveHeader = (
+    isLegacyPipelineView
+      ? recruiterHeaderMap.pipeline
+      : null
+  ) ?? { title: routeMeta.title, subtitle: routeMeta.subtitle };
 
   const loadInternships = useCallback(async () => {
     try {
@@ -235,7 +249,7 @@ export function RecruiterDashboard({
             <h1 className="text-3xl sm:text-4xl font-normal text-[#111827]" style={{ fontFamily: "var(--font-display)" }}>
               <TypewriterText
                 key={`${activeTab}-rec-title`}
-                text={recruiterHeaderMap[activeTab]?.title || "Evidence-Based Talent Intelligence"}
+                text={effectiveHeader.title}
                 speed={16}
                 delay={0.02}
               />
@@ -243,10 +257,7 @@ export function RecruiterDashboard({
             <p className="text-xs text-[#475569]">
               <TypewriterText
                 key={`${activeTab}-rec-sub`}
-                text={
-                  recruiterHeaderMap[activeTab]?.subtitle ||
-                  "Candidate rankings expose only authorized, persisted match records with zero demographic bias."
-                }
+                text={effectiveHeader.subtitle}
                 speed={12}
                 delay={0.08}
               />
@@ -256,7 +267,7 @@ export function RecruiterDashboard({
           {error && <ErrorState message={error} onRetry={() => void loadInternships()} />}
 
           {/* TAB 1: OVERVIEW */}
-          {activeTab === "overview" && (
+          {resolvedRoute === "overview" && !isLegacyPipelineView && (
             <div className="space-y-8">
               {/* Top KPI Metrics */}
               <div className="grid gap-4 sm:grid-cols-4">
@@ -305,7 +316,7 @@ export function RecruiterDashboard({
               <div className="grid gap-4 sm:grid-cols-4">
                 <button
                   type="button"
-                  onClick={() => onSelectTab && onSelectTab("evidence_graph")}
+                  onClick={() => onSelectTab && onSelectTab("insights_evidence_graph")}
                   className="p-5 rounded-2xl border border-[#E5E1D8] bg-[#FFFFFF] hover:border-[#B08D57] transition-all text-left group cursor-pointer shadow-xs"
                 >
                   <GitBranch className="h-5 w-5 text-[#B08D57] mb-2 group-hover:scale-110 transition-transform" />
@@ -318,7 +329,7 @@ export function RecruiterDashboard({
 
                 <button
                   type="button"
-                  onClick={() => onSelectTab && onSelectTab("discovery")}
+                  onClick={() => onSelectTab && onSelectTab("insights_talent_discovery")}
                   className="p-5 rounded-2xl border border-[#E5E1D8] bg-[#FFFFFF] hover:border-[#B08D57] transition-all text-left group cursor-pointer shadow-xs"
                 >
                   <Search className="h-5 w-5 text-[#B08D57] mb-2 group-hover:scale-110 transition-transform" />
@@ -331,12 +342,12 @@ export function RecruiterDashboard({
 
                 <button
                   type="button"
-                  onClick={() => onSelectTab && onSelectTab("matches")}
+                  onClick={() => onSelectTab && onSelectTab("insights_explainable_matching")}
                   className="p-5 rounded-2xl border border-[#E5E1D8] bg-[#FFFFFF] hover:border-[#B08D57] transition-all text-left group cursor-pointer shadow-xs"
                 >
                   <Target className="h-5 w-5 text-[#B08D57] mb-2 group-hover:scale-110 transition-transform" />
                   <h3 className="text-sm font-bold text-[#111827] flex items-center justify-between">
-                    <span>Explainable Matches</span>
+                    <span>Explainable Matching</span>
                     <ArrowUpRight className="h-3.5 w-3.5 text-[#64748B] group-hover:text-[#B08D57]" />
                   </h3>
                   <p className="text-xs text-[#64748B] mt-1">Understand why candidates rank</p>
@@ -344,15 +355,15 @@ export function RecruiterDashboard({
 
                 <button
                   type="button"
-                  onClick={() => onSelectTab && onSelectTab("pipeline")}
+                  onClick={() => onSelectTab && onSelectTab("talent_project_assessment")}
                   className="p-5 rounded-2xl border border-[#E5E1D8] bg-[#FFFFFF] hover:border-[#B08D57] transition-all text-left group cursor-pointer shadow-xs"
                 >
                   <Layers className="h-5 w-5 text-[#B08D57] mb-2 group-hover:scale-110 transition-transform" />
                   <h3 className="text-sm font-bold text-[#111827] flex items-center justify-between">
-                    <span>Talent Pipeline</span>
+                    <span>Project Assessment</span>
                     <ArrowUpRight className="h-3.5 w-3.5 text-[#64748B] group-hover:text-[#B08D57]" />
                   </h3>
-                  <p className="text-xs text-[#64748B] mt-1">Manage proactive cohorts</p>
+                  <p className="text-xs text-[#64748B] mt-1">Evaluate candidate repositories</p>
                 </button>
               </div>
 
@@ -475,41 +486,41 @@ export function RecruiterDashboard({
                       <span className="text-[#64748B]">3 active postings accepting applications</span>
                     </div>
                     <EditorialButton
-                      onClick={() => onSelectTab && onSelectTab("internships")}
+                      onClick={() => onSelectTab && onSelectTab("talent_internship_management")}
                       variant="secondary"
                       size="sm"
                     >
                       Manage Roles
-                  </EditorialButton>
+                    </EditorialButton>
                   </div>
                 </EditorialCard>
               </div>
             </div>
           )}
 
-          {/* TAB: PROJECT ASSESSMENTS */}
-          {activeTab === "project_assessments" && (
+          {/* TALENT PROGRAMS -> PROJECT ASSESSMENT */}
+          {resolvedRoute === "talent_project_assessment" && (
             <Suspense fallback={<TabLoadingFallback />}>
               <RecruiterProjectAssessments token={token} />
             </Suspense>
           )}
 
-          {/* TAB 2: EVIDENCE GRAPH */}
-          {activeTab === "evidence_graph" && (
+          {/* INSIGHTS -> EVIDENCE GRAPH */}
+          {resolvedRoute === "insights_evidence_graph" && (
             <Suspense fallback={<TabLoadingFallback />}>
               <RecruiterEvidenceGraph />
             </Suspense>
           )}
 
-          {/* TAB 3: TALENT DISCOVERY */}
-          {activeTab === "discovery" && (
+          {/* INSIGHTS -> TALENT DISCOVERY */}
+          {resolvedRoute === "insights_talent_discovery" && (
             <Suspense fallback={<TabLoadingFallback />}>
               <RecruiterTalentDiscovery />
             </Suspense>
           )}
 
-          {/* TAB 4: EXPLAINABLE MATCHES */}
-          {(activeTab === "matches" || activeTab === "candidates") && (
+          {/* INSIGHTS -> EXPLAINABLE MATCHING */}
+          {resolvedRoute === "insights_explainable_matching" && (
             <Suspense fallback={<TabLoadingFallback />}>
               <RecruiterExplainableMatches
                 internships={internships}
@@ -521,30 +532,61 @@ export function RecruiterDashboard({
             </Suspense>
           )}
 
-          {/* TAB 5: CANDIDATE COMPARISON */}
-          {activeTab === "comparison" && (
+          {/* INSIGHTS -> CANDIDATE COMPARISON */}
+          {resolvedRoute === "insights_candidate_comparison" && (
             <Suspense fallback={<TabLoadingFallback />}>
               <RecruiterCandidateComparison />
             </Suspense>
           )}
 
-          {/* TAB 6: SKILL INTELLIGENCE */}
-          {activeTab === "skills" && (
+          {/* INSIGHTS -> SKILL INTELLIGENCE */}
+          {resolvedRoute === "insights_skill_intelligence" && (
             <Suspense fallback={<TabLoadingFallback />}>
               <RecruiterSkillIntelligence />
             </Suspense>
           )}
 
-          {/* TAB 7: TALENT PIPELINE */}
-          {activeTab === "pipeline" && (
+          {/* LEGACY PIPELINE ALIAS */}
+          {isLegacyPipelineView && (
             <Suspense fallback={<TabLoadingFallback />}>
               <RecruiterTalentPipeline />
             </Suspense>
           )}
 
-          {/* TAB 8: INTERNSHIP MANAGEMENT */}
-          {(activeTab === "internships" || activeTab === "post_job") && (
+          {/* TALENT PROGRAMS -> INTERNSHIP MANAGEMENT */}
+          {resolvedRoute === "talent_internship_management" && !isLegacyPipelineView && (
             <div className="space-y-6">
+              <div className="flex flex-wrap items-center gap-2 border-b border-[var(--border)] pb-3">
+                <button
+                  type="button"
+                  onClick={() => setInternshipViewMode("postings")}
+                  className={`rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                    internshipViewMode === "postings"
+                      ? "border-[var(--accent)] bg-[var(--accent)]/12 text-[var(--accent)] font-semibold"
+                      : "border-[var(--border)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  Opportunity Postings &amp; Matching
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setInternshipViewMode("pipeline")}
+                  className={`rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                    internshipViewMode === "pipeline"
+                      ? "border-[var(--accent)] bg-[var(--accent)]/12 text-[var(--accent)] font-semibold"
+                      : "border-[var(--border)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  Proactive Talent Pipeline
+                </button>
+              </div>
+
+              {internshipViewMode === "pipeline" ? (
+                <Suspense fallback={<TabLoadingFallback />}>
+                  <RecruiterTalentPipeline />
+                </Suspense>
+              ) : (
+                <>
               <div className="grid gap-6 xl:grid-cols-[.9fr_1.1fr]">
                 {/* Form */}
                 <InternshipForm token={token} onCreated={() => void loadInternships()} />
@@ -757,18 +799,20 @@ export function RecruiterDashboard({
                   )}
                 </TypewriterReveal>
               )}
+                </>
+              )}
             </div>
           )}
 
-          {/* TAB 9: CANDIDATE APPLICATIONS */}
-          {activeTab === "applications" && (
+          {/* HIRING HUB -> CANDIDATE APPLICATIONS */}
+          {resolvedRoute === "hiring_candidate_applications" && (
             <Suspense fallback={<TabLoadingFallback />}>
               <RecruiterApplications />
             </Suspense>
           )}
 
-          {/* TAB 10: ANALYTICS & INSIGHTS */}
-          {activeTab === "analytics" && (
+          {/* HIRING HUB -> ANALYTICS */}
+          {resolvedRoute === "hiring_analytics" && (
             <Suspense fallback={<TabLoadingFallback />}>
               <RecruiterAnalytics token={token} />
             </Suspense>

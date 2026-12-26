@@ -110,7 +110,7 @@ function AssessmentFullScreenView({
   const currentDifficulty = currentQ?.difficulty || difficulty || "Intermediate";
 
   return createPortal(
-    <div className="fixed inset-0 z-[999999] w-screen h-screen min-h-screen bg-[#FAF9F6] text-[#111827] flex flex-col justify-between overflow-hidden select-none font-sans">
+    <div className="fixed inset-0 z-[999999] w-screen h-screen min-h-screen bg-[var(--bg2)] text-[var(--text-primary)] flex flex-col justify-between overflow-hidden select-none font-sans">
       {/* Optional Fullscreen Re-entry Banner if exited */}
       {!isFullscreen && (
         <div className="w-full bg-[#FEF2F2] border-b border-[#FCA5A5] px-6 py-2.5 flex items-center justify-between text-xs text-[#991B1B] font-mono z-20 shrink-0">
@@ -129,18 +129,18 @@ function AssessmentFullScreenView({
       )}
 
       {/* 1. Global Assessment Top Header */}
-      <header className="w-full border-b border-[#E5E1D8] bg-[#FFFFFF] px-6 sm:px-10 py-3.5 flex items-center justify-between shadow-xs shrink-0 z-10">
+      <header className="lumina-header w-full border-b border-[var(--divider)] bg-[var(--bg1)] px-6 sm:px-10 py-3.5 flex items-center justify-between shrink-0 z-10">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="h-9 w-9 rounded-xl bg-[rgba(176,141,87,0.12)] border border-[#B08D57]/30 flex items-center justify-center shrink-0">
-            <ShieldCheck className="h-5 w-5 text-[#B08D57]" />
+          <div className="lumina-elevated h-9 w-9 rounded-xl bg-[var(--surface-elevated)] border border-[var(--border)] flex items-center justify-center shrink-0">
+            <ShieldCheck className="h-5 w-5 text-[var(--accent)]" />
           </div>
           <div className="min-w-0">
-            <div className="text-[10px] font-mono uppercase tracking-widest text-[#B08D57] font-bold truncate flex items-center gap-1.5">
+            <div className="text-[10px] font-mono uppercase tracking-widest text-[var(--text-primary)] font-bold truncate flex items-center gap-1.5">
               <Sparkles className="h-3 w-3" />
               <span>{isProject ? "RECRUITER PROJECT EVALUATION" : "VERIFIED SKILL DIAGNOSTIC"}</span>
             </div>
             <h1
-              className="text-base sm:text-lg font-normal text-[#111827] truncate mt-0.5"
+              className="text-base sm:text-lg font-normal text-[var(--text-primary)] truncate mt-0.5"
               style={{ fontFamily: "var(--font-display)" }}
             >
               {title}
@@ -149,15 +149,15 @@ function AssessmentFullScreenView({
         </div>
 
         {/* Center / Status Readout */}
-        <div className="hidden lg:flex items-center gap-4 font-mono text-xs text-[#64748B]">
-          <span className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#F7F5F0] border border-[#E5E1D8] text-[#111827] font-medium">
-            <Clock className="h-3.5 w-3.5 text-[#B08D57]" />
+        <div className="hidden lg:flex items-center gap-3 font-mono text-xs text-[var(--text-secondary)]">
+          <span className="lumina-elevated flex items-center gap-1.5 px-3 py-1 rounded-full bg-[var(--surface-elevated)] border border-[var(--border)] text-[var(--text-primary)] font-medium">
+            <Clock className="h-3.5 w-3.5 text-[var(--accent)]" />
             <span>{durationMinutes} Mins</span>
           </span>
-          <span className="px-3 py-1 rounded-full bg-[#F7F5F0] border border-[#E5E1D8]">
-            Question <strong className="text-[#111827]">{currentIndex + 1}</strong> of <strong className="text-[#111827]">{totalQuestions}</strong>
+          <span className="lumina-elevated px-3 py-1 rounded-full bg-[var(--surface-elevated)] border border-[var(--border)] text-[var(--text-primary)]">
+            Question <strong>{currentIndex + 1}</strong> of <strong>{totalQuestions}</strong>
           </span>
-          <span className="text-[#166534] font-semibold">
+          <span className="lumina-elevated px-3 py-1 rounded-full bg-[var(--surface-elevated)] border border-[var(--border)] text-[var(--success)] font-semibold">
             {answeredCount}/{totalQuestions} Answered
           </span>
         </div>
@@ -322,6 +322,12 @@ interface Props {
 export function SkillAssessments({ token, onAssessmentCompleted, defaultMode }: Props) {
   // Mode switcher: "projects" = Recruiter Assessments, "diagnostics" = Diagnostic Skill Tests
   const [assessmentMode, setAssessmentMode] = useState<"projects" | "diagnostics">(defaultMode || "projects");
+
+  useEffect(() => {
+    if (defaultMode) {
+      setAssessmentMode(defaultMode);
+    }
+  }, [defaultMode]);
 
   // Pre-assessment System Check State
   const [pendingPreCheck, setPendingPreCheck] = useState<{
@@ -1040,7 +1046,7 @@ export function SkillAssessments({ token, onAssessmentCompleted, defaultMode }: 
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="w-full max-w-3xl rounded-[24px] border border-[#E5E1D8] bg-[#FFFFFF] p-6 sm:p-8 shadow-2xl relative text-[#111827] space-y-6 my-auto max-h-[90vh] overflow-y-auto"
+              className="lumina-elevated w-full max-w-3xl rounded-[14px] border border-[var(--border)] bg-[var(--surface-elevated)] p-6 sm:p-8 relative text-[var(--text-primary)] space-y-6 my-auto max-h-[90vh] overflow-y-auto"
             >
               <button
                 type="button"

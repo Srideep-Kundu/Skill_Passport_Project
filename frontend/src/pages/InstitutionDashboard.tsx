@@ -89,6 +89,7 @@ import {
   DUMMY_REPORT_DATA,
 } from "../data/institutionDummyData";
 import { toast } from "sonner";
+import { useTheme } from "../theme/ThemeContext";
 
 function displayReportValue(value: unknown): string {
   if (value === null || value === undefined) return "-";
@@ -281,9 +282,12 @@ export type InstitutionTabType =
 
 type TabType = InstitutionTabType;
 
-const BAR_COLORS = ["#9CC7D8", "#789BAC", "#B18455", "#6F8793", "#D2DEE3", "#8DAF9A"];
+const BAR_COLORS = ["#B87333", "#955025", "#C58A58", "#754321", "#E3AD83", "#796354"];
+const DARK_BAR_COLORS = ["#A66B46", "#C18A66", "#89502D", "#4ADE80", "#969696", "#63331C"];
 
 export function InstitutionDashboard({ token, activeTab: propTab, onTabChange }: InstitutionDashboardProps) {
+  const { isDarkMode } = useTheme();
+  const chartColors = isDarkMode ? DARK_BAR_COLORS : BAR_COLORS;
   const [internalTab, setInternalTab] = useState<TabType>("overview");
   const activeTab = propTab ?? internalTab;
   const setActiveTab = useCallback(
@@ -1154,7 +1158,7 @@ export function InstitutionDashboard({ token, activeTab: propTab, onTabChange }:
             ].find((t) => t.id === activeTab)?.label || "Institution Intelligence"}
           </span>
         </div>
-        <span className="hidden sm:inline text-[11px] text-[#AEBBC3]">Navigate anytime via the left sidebar</span>
+        <span className="hidden sm:inline text-[11px] text-[var(--text-muted)]">Navigate anytime via the top navigation bar</span>
       </div>
 
       {/* ======================================================== */}
@@ -1176,13 +1180,21 @@ export function InstitutionDashboard({ token, activeTab: propTab, onTabChange }:
                 {analytics.top_skills_distribution && analytics.top_skills_distribution.length > 0 ? (
                   <ResponsiveContainer width="100%" height="100%" minHeight={250}>
                     <BarChart data={analytics.top_skills_distribution} margin={{ top: 10, right: 10, left: -20, bottom: 25 }}>
-                      <CartesianGrid strokeDasharray="3 3" opacity={0.1} />
-                      <XAxis dataKey="skill_name" tick={{ fontSize: 11, fill: "#BEC8CF" }} interval={0} angle={-25} textAnchor="end" />
-                      <YAxis tick={{ fontSize: 11, fill: "#BEC8CF" }} />
-                      <Tooltip contentStyle={{ backgroundColor: "#071E2B", borderColor: "rgba(255,255,255,0.15)", borderRadius: 6, fontSize: 12, color: "#F7F8F8" }} />
+                      <CartesianGrid strokeDasharray="3 3" stroke={isDarkMode ? "#202020" : "#D8C6B9"} opacity={isDarkMode ? 0.85 : 0.45} />
+                      <XAxis dataKey="skill_name" tick={{ fontSize: 11, fill: isDarkMode ? "#969696" : "#796354" }} stroke={isDarkMode ? "#202020" : "#D8C6B9"} interval={0} angle={-25} textAnchor="end" />
+                      <YAxis tick={{ fontSize: 11, fill: isDarkMode ? "#969696" : "#796354" }} stroke={isDarkMode ? "#202020" : "#D8C6B9"} />
+                      <Tooltip
+                        contentStyle={{
+                          backgroundColor: isDarkMode ? "#050505" : "#FFFFFF",
+                          borderColor: isDarkMode ? "#303030" : "#D8C6B9",
+                          borderRadius: 10,
+                          fontSize: 12,
+                          color: isDarkMode ? "#E8E6E3" : "#2B1A14",
+                        }}
+                      />
                       <Bar dataKey="student_count" radius={[4, 4, 0, 0]}>
                         {analytics.top_skills_distribution.map((_, index) => (
-                          <Cell key={`cell-${index}`} fill={BAR_COLORS[index % BAR_COLORS.length]} />
+                          <Cell key={`cell-${index}`} fill={chartColors[index % chartColors.length]} />
                         ))}
                       </Bar>
                     </BarChart>

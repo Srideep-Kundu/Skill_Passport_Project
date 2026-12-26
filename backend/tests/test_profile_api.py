@@ -79,3 +79,78 @@ async def test_preferred_locale_is_validated_and_owned_by_authenticated_account(
         headers={"Authorization": f"Bearer {first}"},
     )
     assert removed.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_student_can_update_profile_and_manage_avatar(client: httpx.AsyncClient) -> None:
+    token = await register(client, "student", "avatar-student@example.test")
+
+    me = await client.get("/auth/me", headers={"Authorization": f"Bearer {token}"})
+    assert me.status_code == 200
+    assert me.json()["full_name"] == "Student"
+    assert me.json()["profile_picture_url"] is None
+
+    updated = await client.patch(
+        "/auth/me",
+        json={"full_name": "Maya Rivera", "university": "State Tech", "graduation_year": 2027},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert updated.status_code == 200
+    assert updated.json()["full_name"] == "Maya Rivera"
+    assert updated.json()["university"] == "State Tech"
+    assert updated.json()["graduation_year"] == 2027
+
+    invalid_avatar = await client.post(
+        "/auth/me/avatar",
+        files={"file": ("evil.txt", b"not-an-image", "text/plain")},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert invalid_avatar.status_code == 422
+
+    png_bytes = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+    uploaded = await client.post(
+        "/auth/me/avatar",
+        files={"file": ("avatar.png", png_bytes, "image/png")},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert uploaded.status_code == 200
+    avatar_url = uploaded.json()["profile_picture_url"]
+    assert isinstance(avatar_url, str) and avatar_url.startswith("/uploads/avatars/")
+
+    deleted = await client.delete("/auth/me/avatar", headers={"Authorization": f"Bearer {token}"})
+    assert deleted.status_code == 200
+    assert deleted.json()["profile_picture_url"] is None
+
+
+@pytest.mark.asyncio
+async def test_recruiter_can_update_profile_organization_and_avatar(client: httpx.AsyncClient) -> None:
+    token = await register(client, "recruiter", "jordan.blake@acmelabs.example")
+
+    me = await client.get("/auth/me", headers={"Authorization": f"Bearer {token}"})
+    assert me.status_code == 200
+    assert me.json()["company_name"] == "Company"
+    assert me.json()["full_name"] is None
+    assert me.json()["profile_picture_url"] is None
+
+    updated = await client.patch(
+        "/auth/me",
+        json={"full_name": "Jordan Blake", "company_name": "Acme Robotics"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert updated.status_code == 200
+    assert updated.json()["full_name"] == "Jordan Blake"
+    assert updated.json()["company_name"] == "Acme Robotics"
+
+    png_bytes = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+    uploaded = await client.post(
+        "/auth/me/avatar",
+        files={"file": ("recruiter.png", png_bytes, "image/png")},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert uploaded.status_code == 200
+    assert isinstance(uploaded.json()["profile_picture_url"], str)
+    assert uploaded.json()["profile_picture_url"].startswith("/uploads/avatars/")
+
+    deleted = await client.delete("/auth/me/avatar", headers={"Authorization": f"Bearer {token}"})
+    assert deleted.status_code == 200
+    assert deleted.json()["profile_picture_url"] is None

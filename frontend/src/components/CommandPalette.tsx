@@ -54,7 +54,7 @@ export function CommandPalette({
         onClick={() => onOpenChange(false)}
         aria-hidden="true"
       />
-      <div className="relative w-full max-w-lg overflow-hidden rounded-[16px] border border-[#E5E1D8] bg-[#FFFFFF] shadow-[0_20px_50px_rgba(17,24,39,0.12)] z-10 text-[#111827]" role="dialog" aria-modal="true" aria-label="Command palette">
+      <div className="lumina-elevated relative w-full max-w-lg overflow-hidden rounded-[12px] border border-[var(--border)] bg-[var(--surface-elevated)] z-10 text-[var(--text-primary)]" role="dialog" aria-modal="true" aria-label="Command palette">
         <Command className="w-full">
           <div className="flex items-center border-b border-[#E5E1D8] px-4 py-3.5">
             <Search className="h-4 w-4 shrink-0 text-[#64748B] mr-2.5" />
@@ -80,34 +80,23 @@ export function CommandPalette({
                     className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs text-[#475569] hover:text-[#111827] hover:bg-[#F7F5F0] cursor-pointer transition-colors"
                   >
                     <LayoutDashboard className="h-3.5 w-3.5 text-[#B08D57]" />
-                    <span>Dashboard Overview</span>
+                    <span>Overview</span>
                   </Command.Item>
 
                   <Command.Item
                     onSelect={() => {
-                      onSelectStudentTab("passport");
-                      onOpenChange(false);
-                    }}
-                    className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs text-[#475569] hover:text-[#111827] hover:bg-[#F7F5F0] cursor-pointer transition-colors"
-                  >
-                    <Award className="h-3.5 w-3.5 text-[#B08D57]" />
-                    <span>Skills & Passport</span>
-                  </Command.Item>
-
-                  <Command.Item
-                    onSelect={() => {
-                      onSelectStudentTab("evidence");
+                      onSelectStudentTab("profile_evidence");
                       onOpenChange(false);
                     }}
                     className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs text-[#475569] hover:text-[#111827] hover:bg-[#F7F5F0] cursor-pointer transition-colors"
                   >
                     <FileText className="h-3.5 w-3.5 text-[#B08D57]" />
-                    <span>Evidence & Resumes</span>
+                    <span>Evidence</span>
                   </Command.Item>
 
                   <Command.Item
                     onSelect={() => {
-                      onSelectStudentTab("gaps");
+                      onSelectStudentTab("upskill_gaps");
                       onOpenChange(false);
                     }}
                     className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs text-[#475569] hover:text-[#111827] hover:bg-[#F7F5F0] cursor-pointer transition-colors"
@@ -118,79 +107,90 @@ export function CommandPalette({
 
                   <Command.Item
                     onSelect={() => {
-                      onSelectStudentTab("matches");
+                      onSelectStudentTab("placements_internships");
                       onOpenChange(false);
                     }}
                     className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs text-[#475569] hover:text-[#111827] hover:bg-[#F7F5F0] cursor-pointer transition-colors"
                   >
                     <Briefcase className="h-3.5 w-3.5 text-[#B08D57]" />
-                    <span>Internship Matches</span>
+                    <span>Internships</span>
                   </Command.Item>
 
                   <Command.Item
                     onSelect={() => {
-                      onSelectStudentTab("discovery");
+                      onSelectStudentTab("placements_jobs");
                       onOpenChange(false);
                     }}
                     className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs text-[#475569] hover:text-[#111827] hover:bg-[#F7F5F0] cursor-pointer transition-colors"
                   >
                     <Compass className="h-3.5 w-3.5 text-[#B08D57]" />
-                    <span>Live Opportunity Discovery</span>
+                    <span>Job Opportunities</span>
                   </Command.Item>
 
                   <Command.Item
                     onSelect={() => {
-                      onSelectStudentTab("assessments");
+                      onSelectStudentTab("upskill_assessment");
                       onOpenChange(false);
                     }}
                     className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs text-[#475569] hover:text-[#111827] hover:bg-[#F7F5F0] cursor-pointer transition-colors"
                   >
                     <Award className="h-3.5 w-3.5 text-[#B08D57]" />
-                    <span>Diagnostic Assessments</span>
+                    <span>Skill Assessment</span>
                   </Command.Item>
 
                   <Command.Item
                     onSelect={() => {
-                      onSelectStudentTab("learning");
+                      onSelectStudentTab("upskill_learning");
                       onOpenChange(false);
                     }}
                     className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs text-[#475569] hover:text-[#111827] hover:bg-[#F7F5F0] cursor-pointer transition-colors"
                   >
                     <ListTodo className="h-3.5 w-3.5 text-[#B08D57]" />
-                    <span>Adaptive Learning Hub</span>
+                    <span>Learning Hub</span>
                   </Command.Item>
 
                   <Command.Item
                     onSelect={() => {
-                      onSelectStudentTab("placements");
+                      onSelectStudentTab("placements_campus");
                       onOpenChange(false);
                     }}
                     className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs text-[#475569] hover:text-[#111827] hover:bg-[#F7F5F0] cursor-pointer transition-colors"
                   >
                     <Briefcase className="h-3.5 w-3.5 text-[#B08D57]" />
-                    <span>Campus Placement Drives</span>
+                    <span>Campus Placements</span>
                   </Command.Item>
 
                   <Command.Item
                     onSelect={() => {
-                      onSelectStudentTab("collaborations");
+                      onSelectStudentTab("events_mentorship");
                       onOpenChange(false);
                     }}
                     className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs text-[#475569] hover:text-[#111827] hover:bg-[#F7F5F0] cursor-pointer transition-colors"
                   >
                     <User className="h-3.5 w-3.5 text-[#B08D57]" />
-                    <span>Mentorship & Hackathons</span>
+                    <span>Mentorship</span>
                   </Command.Item>
 
                   <Command.Item
                     onSelect={() => {
-                      onSelectStudentTab("teams");
+                      onSelectStudentTab("events_hackathons");
+                      onOpenChange(false);
+                    }}
+                    className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs text-[#475569] hover:text-[#111827] hover:bg-[#F7F5F0] cursor-pointer transition-colors"
+                  >
+                    <Award className="h-3.5 w-3.5 text-[#B08D57]" />
+                    <span>Hackathons</span>
+                  </Command.Item>
+
+                  <Command.Item
+                    onSelect={() => {
+                      onSelectStudentTab("events_team_formation");
                       onOpenChange(false);
                     }}
                     className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs text-[#475569] hover:text-[#111827] hover:bg-[#F7F5F0] cursor-pointer transition-colors"
                   >
                     <User className="h-3.5 w-3.5 text-[#B08D57]" />
-                    <span>Team Formation Engine</span>
+                    <span>Team Formation</span>
                   </Command.Item>
                 </>
               ) : (

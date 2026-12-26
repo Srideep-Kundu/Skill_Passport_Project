@@ -26,15 +26,15 @@ export function LanguageSelector({ compact = false }: { compact?: boolean }) {
   };
 
   return (
-    <label data-no-auto-translate className="language-selector inline-flex min-w-0 items-center gap-2 text-xs text-slate-700">
-      <Languages className="h-4 w-4 shrink-0" aria-hidden="true" />
+    <label data-no-auto-translate className="language-selector inline-flex min-w-0 items-center gap-2 text-xs text-current">
+      <Languages className="h-4 w-4 shrink-0 text-current" aria-hidden="true" />
       <span className="sr-only">{t("language.selectorLabel")}</span>
       <select
         aria-label={t("language.selectorLabel")}
         dir={localeByCode[value].dir}
         value={value}
         onChange={(event) => changeLanguage(event.target.value)}
-        className={`min-w-0 rounded-lg border border-slate-300 bg-white/85 px-2 py-1.5 text-xs text-slate-900 shadow-sm focus:outline-none focus:ring-2 focus:ring-[#B08D57] ${compact ? "max-w-28" : "max-w-48"}`}
+        className={`lumina-elevated min-w-0 rounded-lg border border-[var(--border)] bg-[var(--surface-elevated)] px-2 py-1.5 text-xs text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--focus-ring)] ${compact ? "max-w-28" : "max-w-48"}`}
       >
         {localeRegistry.filter((locale) => locale.enabled).map((locale) => (
           <option key={locale.code} value={locale.code} dir={locale.dir}>

@@ -518,6 +518,71 @@ class Settings(BaseSettings):
             "SKILL_PASSPORT_LINKEDIN_MAX_UPLOAD_BYTES", "LINKEDIN_MAX_UPLOAD_BYTES"
         ),
     )
+    social_media_storage_dir: Path = Field(
+        default=Path("./uploads/social_media"),
+        validation_alias=AliasChoices(
+            "SKILL_PASSPORT_SOCIAL_MEDIA_STORAGE_DIR", "SOCIAL_MEDIA_STORAGE_DIR"
+        ),
+    )
+    social_media_max_image_bytes: int = Field(
+        default=10 * 1024 * 1024,
+        ge=1,
+        le=50 * 1024 * 1024,
+        validation_alias=AliasChoices(
+            "SKILL_PASSPORT_SOCIAL_MEDIA_MAX_IMAGE_BYTES",
+            "SOCIAL_MEDIA_MAX_IMAGE_BYTES",
+        ),
+    )
+    social_media_max_video_bytes: int = Field(
+        default=50 * 1024 * 1024,
+        ge=1,
+        le=200 * 1024 * 1024,
+        validation_alias=AliasChoices(
+            "SKILL_PASSPORT_SOCIAL_MEDIA_MAX_VIDEO_BYTES",
+            "SOCIAL_MEDIA_MAX_VIDEO_BYTES",
+        ),
+    )
+    social_media_max_doc_bytes: int = Field(
+        default=15 * 1024 * 1024,
+        ge=1,
+        le=50 * 1024 * 1024,
+        validation_alias=AliasChoices(
+            "SKILL_PASSPORT_SOCIAL_MEDIA_MAX_DOC_BYTES",
+            "SOCIAL_MEDIA_MAX_DOC_BYTES",
+        ),
+    )
+    social_post_rate_limit_per_minute: int = Field(
+        default=20,
+        ge=1,
+        validation_alias=AliasChoices(
+            "SKILL_PASSPORT_SOCIAL_POST_RATE_LIMIT_PER_MINUTE",
+            "SOCIAL_POST_RATE_LIMIT_PER_MINUTE",
+        ),
+    )
+    social_message_rate_limit_per_minute: int = Field(
+        default=60,
+        ge=1,
+        validation_alias=AliasChoices(
+            "SKILL_PASSPORT_SOCIAL_MESSAGE_RATE_LIMIT_PER_MINUTE",
+            "SOCIAL_MESSAGE_RATE_LIMIT_PER_MINUTE",
+        ),
+    )
+    social_connection_rate_limit_per_minute: int = Field(
+        default=30,
+        ge=1,
+        validation_alias=AliasChoices(
+            "SKILL_PASSPORT_SOCIAL_CONNECTION_RATE_LIMIT_PER_MINUTE",
+            "SOCIAL_CONNECTION_RATE_LIMIT_PER_MINUTE",
+        ),
+    )
+    social_upload_rate_limit_per_minute: int = Field(
+        default=20,
+        ge=1,
+        validation_alias=AliasChoices(
+            "SKILL_PASSPORT_SOCIAL_UPLOAD_RATE_LIMIT_PER_MINUTE",
+            "SOCIAL_UPLOAD_RATE_LIMIT_PER_MINUTE",
+        ),
+    )
     frontend_url: str = Field(
         default="http://localhost:5173",
         validation_alias=AliasChoices(

@@ -1,9 +1,10 @@
+from pathlib import Path
 import secrets
 import urllib.parse
 from typing import Annotated, Any, Literal, cast
-from uuid import UUID
+from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile, status
 from google.auth.transport import requests as google_requests
 from google.oauth2 import id_token
 import httpx
@@ -33,6 +34,7 @@ from app.models import (
 from app.schemas.contracts import (
     AcademicianRegistration,
     AccountPreferenceResponse,
+    AccountProfileUpdate,
     ForgotPasswordRequest,
     ForgotPasswordResponse,
     GitHubAuthExchangeRequest,
@@ -464,9 +466,40 @@ async def login_with_google(
         return TokenResponse(access_token=create_access_token(new_student.id, Role.student), role="student")
 
 
-@router.get("/me")
-async def get_me(
-    principal: Annotated[Student | Recruiter | Admin | Academician | Institution, Depends(current_principal)],
+_MAX_AVATAR_BYTES = 2 * 1024 * 1024
+
+
+def _uploads_avatars_dir() -> Path:
+    base = Path("/app/uploads") if Path("/app/uploads").exists() else Path("./uploads")
+    avatars_dir = base / "avatars"
+    avatars_dir.mkdir(parents=True, exist_ok=True)
+    return avatars_dir
+
+
+def _detect_image_extension(content: bytes) -> str | None:
+    if content.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ".png"
+    if content.startswith(b"\xff\xd8\xff"):
+        return ".jpg"
+    if len(content) >= 12 and content[:4] == b"RIFF" and content[8:12] == b"WEBP":
+        return ".webp"
+    return None
+
+
+def _remove_local_avatar(url: str | None) -> None:
+    if not url or not url.startswith("/uploads/avatars/"):
+        return
+    filename = url.removeprefix("/uploads/avatars/")
+    if not filename or "/" in filename or "\\" in filename or ".." in filename:
+        return
+    avatars_dir = _uploads_avatars_dir().resolve()
+    candidate = (avatars_dir / filename).resolve()
+    if candidate.parent == avatars_dir and candidate.is_file():
+        candidate.unlink(missing_ok=True)
+
+
+def _serialize_me(
+    principal: Student | Recruiter | Admin | Academician | Institution,
 ) -> dict[str, Any]:
     role_val = principal.role if hasattr(principal, "role") else "unknown"
     data: dict[str, Any] = {
@@ -487,7 +520,90 @@ async def get_me(
         data["designation"] = principal.designation
     if hasattr(principal, "university"):
         data["university"] = principal.university
+    if hasattr(principal, "graduation_year"):
+        data["graduation_year"] = principal.graduation_year
+    if hasattr(principal, "github_username"):
+        data["github_username"] = principal.github_username
+    if hasattr(principal, "recruiter_evidence_consent"):
+        data["recruiter_evidence_consent"] = principal.recruiter_evidence_consent
+    if hasattr(principal, "profile_picture_url"):
+        data["profile_picture_url"] = principal.profile_picture_url
     return data
+
+
+@router.get("/me")
+async def get_me(
+    principal: Annotated[Student | Recruiter | Admin | Academician | Institution, Depends(current_principal)],
+) -> dict[str, Any]:
+    return _serialize_me(principal)
+
+
+@router.patch("/me")
+async def update_me(
+    payload: AccountProfileUpdate,
+    principal: Annotated[Student | Recruiter | Admin | Academician | Institution, Depends(current_principal)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> dict[str, Any]:
+    """Update authenticated principal's own profile attributes without trusting client IDs."""
+    fields = payload.model_fields_set
+    if "full_name" in fields and hasattr(principal, "full_name"):
+        if payload.full_name is None and isinstance(principal, Student):
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Full name cannot be empty.")
+        principal.full_name = payload.full_name
+    if "company_name" in fields and hasattr(principal, "company_name"):
+        if payload.company_name is None:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Company name cannot be empty.")
+        principal.company_name = payload.company_name
+    if "university" in fields and hasattr(principal, "university"):
+        principal.university = payload.university
+    if "graduation_year" in fields and hasattr(principal, "graduation_year"):
+        principal.graduation_year = payload.graduation_year
+    await session.commit()
+    await session.refresh(principal)
+    return _serialize_me(principal)
+
+
+@router.post("/me/avatar")
+async def upload_my_avatar(
+    principal: Annotated[Student | Recruiter | Admin | Academician | Institution, Depends(current_principal)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+    file: UploadFile = File(...),
+) -> dict[str, Any]:
+    """Upload or replace the authenticated student's profile picture."""
+    if not hasattr(principal, "profile_picture_url"):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Profile picture upload is only supported for student and recruiter accounts.")
+    content = await file.read(_MAX_AVATAR_BYTES + 1)
+    if len(content) > _MAX_AVATAR_BYTES:
+        raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "Profile image must be 2 MB or smaller.")
+    ext = _detect_image_extension(content)
+    if ext is None:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Avatar must be a valid PNG, JPEG, or WEBP image.")
+
+    avatars_dir = _uploads_avatars_dir()
+    filename = f"{principal.id}-{uuid4().hex}{ext}"
+    (avatars_dir / filename).write_bytes(content)
+    old_url = principal.profile_picture_url
+    principal.profile_picture_url = f"/uploads/avatars/{filename}"
+    await session.commit()
+    await session.refresh(principal)
+    _remove_local_avatar(old_url)
+    return _serialize_me(principal)
+
+
+@router.delete("/me/avatar")
+async def delete_my_avatar(
+    principal: Annotated[Student | Recruiter | Admin | Academician | Institution, Depends(current_principal)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> dict[str, Any]:
+    """Remove the authenticated student's profile picture."""
+    if not hasattr(principal, "profile_picture_url"):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Profile picture removal is only supported for student and recruiter accounts.")
+    old_url = principal.profile_picture_url
+    principal.profile_picture_url = None
+    await session.commit()
+    await session.refresh(principal)
+    _remove_local_avatar(old_url)
+    return _serialize_me(principal)
 
 
 @router.get("/me/preferences", response_model=AccountPreferenceResponse)

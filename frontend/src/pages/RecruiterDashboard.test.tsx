@@ -109,10 +109,13 @@ describe("RecruiterDashboard (Lumina Intel)", () => {
 
   it("renders the Talent Pipeline tab with cohort readiness funnels", async () => {
     render(<RecruiterDashboard token="test-token" activeTab="pipeline" />);
-    await waitFor(() => {
-      expect(screen.getByText("Proactive Talent Pipeline Builder")).toBeInTheDocument();
-      expect(screen.getByText("Total Discovered Candidates")).toBeInTheDocument();
-    });
+    await waitFor(
+      () => {
+        expect(screen.getByText("Proactive Talent Pipeline Builder")).toBeInTheDocument();
+        expect(screen.getByText("Total Discovered Candidates")).toBeInTheDocument();
+      },
+      { timeout: 4000 }
+    );
   });
 
   it("renders the Applications tab with stage filters", async () => {

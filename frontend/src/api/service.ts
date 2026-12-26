@@ -1,4 +1,4 @@
-import { request } from "./client";
+import { apiUrl, request } from "./client";
 import type {
   AcademicianRegistration,
   Application,
@@ -7,6 +7,7 @@ import type {
   ApplicationSubmissionAttempt,
   Assessment,
   AssessmentAttempt,
+  AuthenticatedUser,
   AuthSession,
   AccountPreferences,
   AutomationPolicy,
@@ -77,6 +78,7 @@ import type {
   ResumeDocument,
   StudentAchievement,
   StudentAchievementCreate,
+  StudentProfileUpdate,
   UserDocument,
   UserDocumentCreate,
   Skill,
@@ -133,9 +135,41 @@ import type {
   FacultyJobApplicationCreatePayload,
   InterviewSchedulePayload,
   InterviewDecisionPayload,
+  SocialBlockedUser,
+  SocialCareerMilestoneSelectable,
+  SocialCollaborationDetail,
+  SocialComment,
+  SocialConnectionRequestItem,
+  SocialConversation,
+  SocialDiscoveryPanel,
+  SocialEvidenceSelectable,
+  SocialFeedbackRequest,
+  SocialFeedPage,
+  SocialMediaAttachment,
+  SocialMessage,
+  SocialMessagesPage,
+  SocialNetworkOverview,
+  SocialNotificationsList,
+  SocialPollOption,
+  SocialPost,
+  SocialPostCreateInput,
+  SocialPrivacyPreferences,
+  SocialPrivacyPreferencesUpdate,
+  SocialPublicProfile,
+  SocialReactionType,
+  SocialSkillExchangeOffer,
 } from "./types";
 
 export const api = {
+  getMe: (token: string) => request<AuthenticatedUser>("/auth/me", {}, token),
+  updateMe: (input: StudentProfileUpdate, token: string) =>
+    request<AuthenticatedUser>("/auth/me", { method: "PATCH", body: JSON.stringify(input) }, token),
+  uploadAvatar: (file: File, token: string) => {
+    const body = new FormData();
+    body.append("file", file);
+    return request<AuthenticatedUser>("/auth/me/avatar", { method: "POST", body }, token);
+  },
+  deleteAvatar: (token: string) => request<AuthenticatedUser>("/auth/me/avatar", { method: "DELETE" }, token),
   getPreferences: (token: string) => request<AccountPreferences>("/auth/me/preferences", {}, token),
   updatePreferences: (input: { preferred_locale: string }, token: string) => request<AccountPreferences>("/auth/me/preferences", { method: "PATCH", body: JSON.stringify(input) }, token),
   registerStudent: (input: StudentRegistration) => request<AuthSession>("/auth/register/student", { method: "POST", body: JSON.stringify(input) }),
@@ -568,5 +602,274 @@ export const api = {
     request<ProctoringSession>(`/proctoring/session/${encodeURIComponent(sessionId)}/end`, { method: "POST", body: JSON.stringify(payload) }, token),
   getProctoringReport: (assessmentId: string, studentId: string, token: string) =>
     request<ProctoringReport>(`/proctoring/report/${encodeURIComponent(assessmentId)}/${encodeURIComponent(studentId)}`, {}, token),
+
+  // Social Networking Module
+  getSocialFeed: (
+    params: { filter?: string; tag?: string; search?: string; author_id?: string; cursor?: string; limit?: number },
+    token: string,
+  ) => {
+    const q = new URLSearchParams();
+    if (params.filter) q.set("filter", params.filter);
+    if (params.tag) q.set("tag", params.tag);
+    if (params.search) q.set("search", params.search);
+    if (params.author_id) q.set("author_id", params.author_id);
+    if (params.cursor) q.set("cursor", params.cursor);
+    if (params.limit) q.set("limit", String(params.limit));
+    return request<SocialFeedPage>(`/social/feed?${q.toString()}`, {}, token);
+  },
+  getSocialDiscovery: (token: string) =>
+    request<SocialDiscoveryPanel>("/social/discovery", {}, token),
+  getSocialEvidenceOptions: (token: string) =>
+    request<SocialEvidenceSelectable[]>("/social/evidence-options", {}, token),
+  getSocialMilestoneOptions: (token: string) =>
+    request<SocialCareerMilestoneSelectable[]>("/social/milestone-options", {}, token),
+  previewSocialLink: (url: string, token: string) =>
+    request<{ url: string; title: string; description: string; domain: string }>(
+      "/social/link-preview",
+      { method: "POST", body: JSON.stringify({ url }) },
+      token,
+    ),
+  createSocialPost: (payload: SocialPostCreateInput, token: string) =>
+    request<SocialPost>("/social/posts", { method: "POST", body: JSON.stringify(payload) }, token),
+  updateSocialPost: (
+    postId: string,
+    payload: { title?: string | null; content?: string; visibility?: string; is_draft?: boolean; link_url?: string | null; metadata_json?: Record<string, unknown> },
+    token: string,
+  ) =>
+    request<SocialPost>(`/social/posts/${encodeURIComponent(postId)}`, { method: "PATCH", body: JSON.stringify(payload) }, token),
+  deleteSocialPost: (postId: string, token: string) =>
+    request<void>(`/social/posts/${encodeURIComponent(postId)}`, { method: "DELETE" }, token),
+  reactSocialPost: (postId: string, reaction_type: SocialReactionType, token: string) =>
+    request<{ post_id: string; my_reaction: string | null; reaction_counts: Record<string, number>; total_reactions: number }>(
+      `/social/posts/${encodeURIComponent(postId)}/reactions`,
+      { method: "POST", body: JSON.stringify({ reaction_type }) },
+      token,
+    ),
+  voteSocialPoll: (postId: string, option_id: string, token: string) =>
+    request<SocialPollOption[]>(
+      `/social/posts/${encodeURIComponent(postId)}/vote`,
+      { method: "POST", body: JSON.stringify({ option_id }) },
+      token,
+    ),
+  toggleSocialBookmark: (postId: string, token: string) =>
+    request<{ bookmarked: boolean }>(`/social/posts/${encodeURIComponent(postId)}/bookmark`, { method: "POST" }, token),
+  hideSocialPost: (postId: string, token: string) =>
+    request<{ hidden: boolean }>(`/social/posts/${encodeURIComponent(postId)}/hide`, { method: "POST" }, token),
+  toggleSocialDiscussionFollow: (postId: string, token: string) =>
+    request<{ following: boolean }>(`/social/posts/${encodeURIComponent(postId)}/follow-discussion`, { method: "POST" }, token),
+  getSocialComments: (postId: string, token: string) =>
+    request<SocialComment[]>(`/social/posts/${encodeURIComponent(postId)}/comments`, {}, token),
+  createSocialComment: (postId: string, payload: { content: string; parent_comment_id?: string | null }, token: string) =>
+    request<SocialComment>(`/social/posts/${encodeURIComponent(postId)}/comments`, { method: "POST", body: JSON.stringify(payload) }, token),
+  updateSocialComment: (commentId: string, content: string, token: string) =>
+    request<SocialComment>(`/social/comments/${encodeURIComponent(commentId)}`, { method: "PATCH", body: JSON.stringify({ content }) }, token),
+  deleteSocialComment: (commentId: string, token: string) =>
+    request<void>(`/social/comments/${encodeURIComponent(commentId)}`, { method: "DELETE" }, token),
+  markSocialFeedbackHelpful: (postId: string, commentId: string, token: string) =>
+    request<SocialFeedbackRequest>(
+      `/social/posts/${encodeURIComponent(postId)}/feedback/helpful/${encodeURIComponent(commentId)}`,
+      { method: "POST" },
+      token,
+    ),
+  setSocialFeedbackStatus: (postId: string, newStatus: "open" | "closed", token: string) =>
+    request<SocialFeedbackRequest>(
+      `/social/posts/${encodeURIComponent(postId)}/feedback/status?new_status=${encodeURIComponent(newStatus)}`,
+      { method: "POST" },
+      token,
+    ),
+  applyToSocialCollaboration: (postId: string, payload: { desired_role: string; pitch: string }, token: string) =>
+    request<SocialCollaborationDetail>(
+      `/social/posts/${encodeURIComponent(postId)}/collaborations/apply`,
+      { method: "POST", body: JSON.stringify(payload) },
+      token,
+    ),
+  decideSocialCollaborationApplication: (
+    applicationId: string,
+    payload: { status: "accepted" | "rejected"; reviewer_note?: string },
+    token: string,
+  ) =>
+    request<SocialCollaborationDetail>(
+      `/social/collaborations/applications/${encodeURIComponent(applicationId)}/decide`,
+      { method: "POST", body: JSON.stringify(payload) },
+      token,
+    ),
+  setSocialCollaborationStatus: (postId: string, newStatus: "open" | "closed", token: string) =>
+    request<SocialCollaborationDetail>(
+      `/social/posts/${encodeURIComponent(postId)}/collaborations/status?new_status=${encodeURIComponent(newStatus)}`,
+      { method: "POST" },
+      token,
+    ),
+  getCompatibleSkillExchanges: (token: string) =>
+    request<SocialSkillExchangeOffer[]>("/social/skill-exchanges/compatible", {}, token),
+  requestSocialSkillExchange: (
+    offerId: string,
+    payload: { offered_skill: string; requested_skill: string; message: string },
+    token: string,
+  ) =>
+    request<SocialSkillExchangeOffer>(
+      `/social/skill-exchanges/${encodeURIComponent(offerId)}/request`,
+      { method: "POST", body: JSON.stringify(payload) },
+      token,
+    ),
+  decideSocialSkillExchangeRequest: (requestId: string, status: "accepted" | "declined", token: string) =>
+    request<{ id: string; status: string; peer_id: string }>(
+      `/social/skill-exchanges/requests/${encodeURIComponent(requestId)}/decide`,
+      { method: "POST", body: JSON.stringify({ status }) },
+      token,
+    ),
+  uploadSocialMediaWithProgress: (
+    file: File,
+    token: string,
+    onProgress?: (percent: number) => void,
+  ): Promise<SocialMediaAttachment> =>
+    new Promise((resolve, reject) => {
+      if (typeof XMLHttpRequest === "undefined") {
+        const body = new FormData();
+        body.append("file", file);
+        request<SocialMediaAttachment>("/social/media", { method: "POST", body }, token)
+          .then(resolve)
+          .catch(reject);
+        return;
+      }
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", `${apiUrl}/social/media`);
+      xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+      xhr.upload.onprogress = (evt) => {
+        if (evt.lengthComputable && onProgress) {
+          onProgress(Math.round((evt.loaded / evt.total) * 100));
+        }
+      };
+      xhr.onload = () => {
+        try {
+          const parsed = JSON.parse(xhr.responseText || "{}");
+          if (xhr.status >= 200 && xhr.status < 300) {
+            resolve(parsed as SocialMediaAttachment);
+          } else {
+            reject(new Error(parsed.detail || "Media upload failed."));
+          }
+        } catch {
+          reject(new Error("Media upload failed."));
+        }
+      };
+      xhr.onerror = () => reject(new Error("Network error during upload."));
+      const body = new FormData();
+      body.append("file", file);
+      xhr.send(body);
+    }),
+
+  // Social Network & Profiles
+  getSocialNetwork: (query: string | undefined, token: string) =>
+    request<SocialNetworkOverview>(
+      query ? `/social/network?q=${encodeURIComponent(query)}` : "/social/network",
+      {},
+      token,
+    ),
+  getSocialPublicProfile: (studentId: string, token: string) =>
+    request<SocialPublicProfile>(`/social/profile/${encodeURIComponent(studentId)}`, {}, token),
+  sendSocialConnectionRequest: (recipient_id: string, message: string | undefined, token: string) =>
+    request<SocialConnectionRequestItem>(
+      "/social/connections",
+      { method: "POST", body: JSON.stringify({ recipient_id, message: message || null }) },
+      token,
+    ),
+  actSocialConnection: (connectionId: string, action: "accept" | "decline" | "cancel" | "remove", token: string) =>
+    request<{ status: string }>(
+      `/social/connections/${encodeURIComponent(connectionId)}/${action}`,
+      { method: "POST" },
+      token,
+    ),
+  removeSocialConnectionByUser: (userId: string, token: string) =>
+    request<void>(`/social/connections/user/${encodeURIComponent(userId)}`, { method: "DELETE" }, token),
+  toggleSocialFollow: (studentId: string, token: string) =>
+    request<{ following: boolean }>(`/social/follow/${encodeURIComponent(studentId)}`, { method: "POST" }, token),
+
+  // Social Privacy, Blocking, Reporting
+  getSocialPrivacy: (token: string) =>
+    request<SocialPrivacyPreferences>("/social/privacy", {}, token),
+  updateSocialPrivacy: (payload: SocialPrivacyPreferencesUpdate, token: string) =>
+    request<SocialPrivacyPreferences>("/social/privacy", { method: "PATCH", body: JSON.stringify(payload) }, token),
+  getSocialBlockedUsers: (token: string) =>
+    request<SocialBlockedUser[]>("/social/blocks", {}, token),
+  blockSocialUser: (studentId: string, token: string) =>
+    request<{ blocked: boolean }>(`/social/blocks/${encodeURIComponent(studentId)}`, { method: "POST" }, token),
+  unblockSocialUser: (studentId: string, token: string) =>
+    request<void>(`/social/blocks/${encodeURIComponent(studentId)}`, { method: "DELETE" }, token),
+  submitSocialReport: (
+    payload: { target_type: "post" | "comment" | "user" | "conversation" | "message"; target_id: string; reason: string; details?: string },
+    token: string,
+  ) =>
+    request<{ report_id: string }>("/social/reports", { method: "POST", body: JSON.stringify(payload) }, token),
+
+  // Social Messaging
+  getSocialConversations: (includeArchived: boolean, token: string) =>
+    request<SocialConversation[]>(`/social/conversations?include_archived=${includeArchived ? "true" : "false"}`, {}, token),
+  openSocialConversation: (recipient_id: string, token: string) =>
+    request<SocialConversation>("/social/conversations", { method: "POST", body: JSON.stringify({ recipient_id }) }, token),
+  getSocialMessages: (conversationId: string, cursor: string | undefined, token: string) => {
+    const qs = cursor ? `?cursor=${encodeURIComponent(cursor)}&limit=40` : "?limit=40";
+    return request<SocialMessagesPage>(
+      `/social/conversations/${encodeURIComponent(conversationId)}/messages${qs}`,
+      {},
+      token,
+    );
+  },
+  sendSocialMessage: (
+    conversationId: string,
+    payload: { body: string; reply_to_message_id?: string | null; attachment_ids?: string[]; client_message_id?: string },
+    token: string,
+  ) =>
+    request<SocialMessage>(
+      `/social/conversations/${encodeURIComponent(conversationId)}/messages`,
+      { method: "POST", body: JSON.stringify(payload) },
+      token,
+    ),
+  editSocialMessage: (messageId: string, body: string, token: string) =>
+    request<SocialMessage>(
+      `/social/messages/${encodeURIComponent(messageId)}`,
+      { method: "PATCH", body: JSON.stringify({ body }) },
+      token,
+    ),
+  deleteSocialMessage: (messageId: string, scope: "self" | "everyone", token: string) =>
+    request<void>(
+      `/social/messages/${encodeURIComponent(messageId)}?scope=${scope}`,
+      { method: "DELETE" },
+      token,
+    ),
+  reactSocialMessage: (messageId: string, emoji: string, token: string) =>
+    request<SocialMessage>(
+      `/social/messages/${encodeURIComponent(messageId)}/reactions`,
+      { method: "POST", body: JSON.stringify({ emoji }) },
+      token,
+    ),
+  markSocialConversationRead: (conversationId: string, messageId: string | undefined, token: string) =>
+    request<{ read: boolean }>(
+      `/social/conversations/${encodeURIComponent(conversationId)}/read${messageId ? `?message_id=${encodeURIComponent(messageId)}` : ""}`,
+      { method: "POST" },
+      token,
+    ),
+  decideSocialMessageRequest: (conversationId: string, decision: "accept" | "decline", token: string) =>
+    request<{ status: string }>(
+      `/social/conversations/${encodeURIComponent(conversationId)}/request-decision`,
+      { method: "POST", body: JSON.stringify({ decision }) },
+      token,
+    ),
+  updateSocialConversationSettings: (
+    conversationId: string,
+    payload: { muted?: boolean; archived?: boolean },
+    token: string,
+  ) =>
+    request<{ updated: boolean }>(
+      `/social/conversations/${encodeURIComponent(conversationId)}/settings`,
+      { method: "PATCH", body: JSON.stringify(payload) },
+      token,
+    ),
+
+  // Social Notifications
+  getSocialNotifications: (token: string) =>
+    request<SocialNotificationsList>("/social/notifications", {}, token),
+  markSocialNotificationRead: (notificationId: string, token: string) =>
+    request<{ read: boolean }>(`/social/notifications/${encodeURIComponent(notificationId)}/read`, { method: "POST" }, token),
+  markAllSocialNotificationsRead: (token: string) =>
+    request<{ read: boolean }>("/social/notifications/read-all", { method: "POST" }, token),
 };
 

@@ -17,7 +17,7 @@ COPY alembic ./alembic
 COPY alembic.ini ./alembic.ini
 COPY seed ./seed
 
-RUN mkdir -p /app/uploads/resumes /app/uploads/linkedin && chown -R appuser:appuser /app/uploads
+RUN mkdir -p /app/uploads/resumes /app/uploads/linkedin /app/uploads/avatars && chown -R appuser:appuser /app/uploads
 
 USER appuser
 

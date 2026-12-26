@@ -47,6 +47,7 @@ from app.api import (
     resumes,
     skill_gaps,
     skills,
+    social,
     teams,
 )
 from app.core.config import get_settings
@@ -135,6 +136,8 @@ app.include_router(recruiter_analytics.router)
 uploads_dir = Path("/app/uploads") if Path("/app/uploads").exists() else Path("./uploads")
 uploads_dir.mkdir(parents=True, exist_ok=True)
 (uploads_dir / "videos").mkdir(parents=True, exist_ok=True)
+(uploads_dir / "avatars").mkdir(parents=True, exist_ok=True)
+(uploads_dir / "social_media").mkdir(parents=True, exist_ok=True)
 app.mount("/uploads", StaticFiles(directory=str(uploads_dir)), name="uploads")
 app.include_router(automation_policies.router)
 app.include_router(automation_policies.queue_router)
@@ -153,6 +156,7 @@ app.include_router(applications.router)
 app.include_router(project_assessments.router)
 app.include_router(proctoring.router)
 app.include_router(teams.router)
+app.include_router(social.router)
 app.include_router(admin.router)
 
 

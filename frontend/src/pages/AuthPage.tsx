@@ -572,8 +572,8 @@ export function AuthPage({
               }}
               className={`pb-3 px-4 font-mono text-xs uppercase tracking-wider transition-colors cursor-pointer ${
                 mode === "login"
-                  ? "text-[#111827] border-b-2 border-[#111827] font-semibold"
-                  : "text-[#64748B] hover:text-[#111827]"
+                  ? "text-[var(--text-primary)] border-b-2 border-[var(--accent)] font-semibold"
+                  : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
               }`}
             >
               Sign In
@@ -587,19 +587,19 @@ export function AuthPage({
               }}
               className={`pb-3 px-4 font-mono text-xs uppercase tracking-wider transition-colors cursor-pointer ${
                 mode === "register"
-                  ? "text-[#111827] border-b-2 border-[#111827] font-semibold"
-                  : "text-[#64748B] hover:text-[#111827]"
+                  ? "text-[var(--text-primary)] border-b-2 border-[var(--accent)] font-semibold"
+                  : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
               }`}
             >
               Create Account
             </button>
             {mode === "forgot_password" && (
-              <span className="pb-3 px-4 font-mono text-xs uppercase tracking-wider text-[#111827] border-b-2 border-[#111827] font-semibold">
+              <span className="pb-3 px-4 font-mono text-xs uppercase tracking-wider text-[var(--text-primary)] border-b-2 border-[var(--accent)] font-semibold">
                 Forgot Password
               </span>
             )}
             {mode === "reset_password" && (
-              <span className="pb-3 px-4 font-mono text-xs uppercase tracking-wider text-[#111827] border-b-2 border-[#111827] font-semibold">
+              <span className="pb-3 px-4 font-mono text-xs uppercase tracking-wider text-[var(--text-primary)] border-b-2 border-[var(--accent)] font-semibold">
                 Reset Password
               </span>
             )}
@@ -1321,8 +1321,8 @@ export function AuthPage({
                 <div className="absolute inset-0 flex items-center">
                   <div className="w-full border-t border-[#E5E1D8]" />
                 </div>
-                <div className="relative flex justify-center text-[10px] uppercase font-mono tracking-widest text-[#64748B]">
-                  <span className="bg-[#FFFFFF] px-3">Or continue with</span>
+                <div className="relative flex justify-center text-[10px] uppercase font-mono tracking-widest text-[var(--text-muted)]">
+                  <span className={`${isModal ? "bg-[var(--surface-elevated)]" : "bg-[var(--bg2)]"} px-3`}>Or continue with</span>
                 </div>
               </div>
 
