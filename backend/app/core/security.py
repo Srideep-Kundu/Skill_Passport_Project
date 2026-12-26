@@ -35,7 +35,7 @@ def create_access_token(subject: UUID, role: str | Role) -> str:
     role_str = role.value if hasattr(role, "value") else str(role)
     expires = datetime.now(UTC) + timedelta(minutes=settings.jwt_expire_minutes)
     return jwt.encode(
-        {"sub": str(subject), "role": role_str.lower(), "exp": expires},
+        {"sub": str(subject), "role": role_str.lower(), "purpose": "access", "exp": expires},
         settings.jwt_secret,
         settings.jwt_algorithm,
     )
@@ -119,6 +119,9 @@ async def current_principal(
             settings.jwt_secret,
             algorithms=[settings.jwt_algorithm],
         )
+        purpose = payload.get("purpose")
+        if not isinstance(purpose, str) or purpose != "access":
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid authentication token")
         subject, role = UUID(payload["sub"]), str(payload["role"]).lower()
     except jwt.ExpiredSignatureError as error:
         raise HTTPException(
