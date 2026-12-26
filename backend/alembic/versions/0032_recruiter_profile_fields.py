@@ -5,6 +5,7 @@ Revises: 0031_social_networking_module
 """
 
 import sqlalchemy as sa
+
 from alembic import op
 
 revision = "0032_recruiter_profile_fields"

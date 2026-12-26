@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo } from "react";
+import { useCallback, useEffect, useState, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import {
@@ -106,12 +106,12 @@ export function RecruiterProjectAssessments({ token }: RecruiterProjectAssessmen
   const [isSavingQuestions, setIsSavingQuestions] = useState(false);
 
   // Load assessments on mount
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
     try {
       const listData = await api.getRecruiterProjectAssessments(token).catch(() => ({ items: [] }));
       const safeAssessments = Array.isArray(listData?.items) ? listData.items : [];
       if (safeAssessments.length > 0) {
-        const ids = new Set(safeAssessments.map((i: any) => i.id));
+        const ids = new Set(safeAssessments.map((i: ProjectAssessmentSummary) => i.id));
         const extra = DUMMY_PROJECT_ASSESSMENT_SUMMARIES.filter((d) => !ids.has(d.id));
         setAssessments([...safeAssessments, ...extra]);
       } else {
@@ -122,11 +122,11 @@ export function RecruiterProjectAssessments({ token }: RecruiterProjectAssessmen
     } finally {
       setIsLoadingList(false);
     }
-  };
+  }, [token]);
 
   useEffect(() => {
     void loadData();
-  }, [token]);
+  }, [loadData]);
 
   // Polling active assessment pipeline if one is in progress
   useEffect(() => {
@@ -152,7 +152,7 @@ export function RecruiterProjectAssessments({ token }: RecruiterProjectAssessmen
     }, 2500);
 
     return () => clearInterval(interval);
-  }, [activePipelineAssessment, token]);
+  }, [activePipelineAssessment, loadData, token]);
 
   // Handle Form Submission
   const handleSubmit = async (e: React.FormEvent) => {
@@ -202,12 +202,14 @@ export function RecruiterProjectAssessments({ token }: RecruiterProjectAssessmen
     try {
       const detail = await api.getProjectAssessmentDetail(assessmentId, token).catch(() => null);
       let combined = detail || DUMMY_PROJECT_ASSESSMENTS.find((a) => a.id === assessmentId) || null;
-      if (combined && (combined.student_id || (combined as any).candidate_id) && token) {
+      if (combined && (combined.student_id || combined.candidate_id) && token) {
         try {
-          const studentId = combined.student_id || (combined as any).candidate_id;
-          const liveReport = await api.getProctoringReport(assessmentId, studentId, token);
-          if (liveReport) {
-            combined = { ...combined, proctoring_report: liveReport };
+          const studentId = combined.student_id || combined.candidate_id;
+          if (studentId) {
+            const liveReport = await api.getProctoringReport(assessmentId, studentId, token);
+            if (liveReport) {
+              combined = { ...combined, proctoring_report: liveReport };
+            }
           }
         } catch {
           // fallback to embedded or demo report
@@ -763,7 +765,7 @@ export function RecruiterProjectAssessments({ token }: RecruiterProjectAssessmen
               {/* Sort By */}
               <select
                 value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as any)}
+                onChange={(e) => setSortBy(e.target.value as "score_desc" | "score_asc" | "newest")}
                 className="rounded-lg border border-[#E5E1D8] bg-[#F7F5F0] px-3 py-2 font-mono text-xs text-[#111827] focus:border-[#B08D57] focus:outline-none"
               >
                 <option value="score_desc">Rank: Highest Score</option>

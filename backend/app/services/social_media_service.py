@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import os
 import uuid
+from datetime import UTC
 from pathlib import Path
 
 from fastapi import HTTPException, UploadFile, status
@@ -25,6 +27,8 @@ from app.services.social_privacy_service import (
     get_connected_user_ids,
     is_blocked_between,
 )
+
+logger = logging.getLogger(__name__)
 
 IMAGE_MIME_EXTENSIONS = {
     "image/png": ".png",
@@ -55,7 +59,7 @@ def _detect_media_kind_and_ext(
         return "image", "image/png", ".png"
     if raw.startswith(b"\xff\xd8\xff"):
         return "image", "image/jpeg", ".jpg"
-    if raw.startswith(b"GIF87a") or raw.startswith(b"GIF89a"):
+    if raw.startswith((b"GIF87a", b"GIF89a")):
         return "image", "image/gif", ".gif"
     if raw.startswith(b"RIFF") and len(raw) >= 12 and raw[8:12] == b"WEBP":
         return "image", "image/webp", ".webp"
@@ -79,10 +83,13 @@ def _detect_media_kind_and_ext(
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
             ".docx",
         )
-    if normalized_mime == "text/plain" and lower_name.endswith(".txt") and b"\x00" not in raw:
-        # Block disguised HTML/JS payloads in .txt if any <script tag present
-        if b"<script" not in raw[:4096].lower():
-            return "document", "text/plain", ".txt"
+    if (
+        normalized_mime == "text/plain"
+        and lower_name.endswith(".txt")
+        and b"\x00" not in raw
+        and b"<script" not in raw[:4096].lower()
+    ):
+        return "document", "text/plain", ".txt"
 
     raise HTTPException(
         status.HTTP_400_BAD_REQUEST,
@@ -240,9 +247,9 @@ async def cleanup_orphaned_social_media(
     session: AsyncSession, *, older_than_seconds: int = 86400
 ) -> int:
     """Remove unattached uploaded media records older than retention threshold."""
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
 
-    cutoff = datetime.now(timezone.utc) - timedelta(seconds=older_than_seconds)
+    cutoff = datetime.now(UTC) - timedelta(seconds=older_than_seconds)
     orphans = (
         await session.scalars(
             select(SocialMediaAttachment).where(
@@ -260,8 +267,8 @@ async def cleanup_orphaned_social_media(
             path = _safe_media_path(item.storage_key)
             if path.exists():
                 path.unlink()
-        except Exception:
-            pass
+        except OSError as exc:
+            logger.warning("social_media_orphan_unlink_failed", extra={"error": type(exc).__name__})
         await session.delete(item)
         removed += 1
     await session.flush()

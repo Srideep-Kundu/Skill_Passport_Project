@@ -5,6 +5,7 @@ Revises: 0022_hybrid_extraction_pipeline
 """
 
 import sqlalchemy as sa
+
 from alembic import op
 
 revision = "0023_digilocker_credentials"

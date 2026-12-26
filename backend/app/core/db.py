@@ -1,5 +1,5 @@
-from collections.abc import AsyncIterator
 import ssl as _ssl_lib
+from collections.abc import AsyncIterator
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine

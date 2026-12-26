@@ -1,5 +1,4 @@
 """Integration tests for University Faculty Job Postings, Candidate Applications, Interview Scheduling & Hiring Decisions."""
-import uuid
 import httpx
 import pytest
 import pytest_asyncio

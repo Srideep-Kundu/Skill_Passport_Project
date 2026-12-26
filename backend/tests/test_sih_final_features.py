@@ -11,7 +11,7 @@ Tests:
 8. Recruiter Skill Demand Analytics & recruitment funnel
 9. Stretch integration adapters (LMS, Cert, CSV student roster import)
 """
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import httpx
 import pytest
@@ -301,7 +301,7 @@ async def test_secure_documents_and_achievements(final_fixture):
             "title": "Smart India Hackathon 1st Place",
             "achievement_type": "hackathon",
             "issuer_organization": "Ministry of Education",
-            "issue_date": datetime.now(timezone.utc).isoformat(),
+            "issue_date": datetime.now(UTC).isoformat(),
             "description": "Built AI-powered Skill Passport platform",
             "proof_url": "https://sih.gov.in/winners/2026",
         },

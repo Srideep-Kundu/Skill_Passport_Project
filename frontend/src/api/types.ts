@@ -787,8 +787,13 @@ export interface ProctoringReport {
   fullscreen_exits_count?: number;
   window_blurs_count?: number;
   face_violations_count?: number;
+  face_absence_count?: number;
+  gaze_violations_count?: number;
   audio_violations_count?: number;
   paste_attempts_count?: number;
+  instant_paste_events?: number;
+  suspicious_shortcut_attempts?: number;
+  suspicious_shortcuts_count?: number;
   devtools_suspected_count?: number;
   typing_anomalies_count?: number;
   overall_integrity_score?: number;
@@ -806,7 +811,7 @@ export interface ProctoringReport {
   keystroke_metrics?: KeystrokeDynamicsMetrics;
   violations?: ProctoringViolationEvent[];
   events?: ProctoringViolationEvent[];
-  snapshots?: ProctoringSnapshotItem[] | Array<{ timestamp: string; label: string; image_url?: string; snapshot_data?: string }>;
+  snapshots?: ProctoringSnapshotItem[];
 }
 
 export interface AssessmentAttempt {
@@ -1827,12 +1832,13 @@ export interface ProjectAssessmentCategory {
   max_score?: number;
   weight?: number;
   feedback?: string | null;
-  metrics?: Record<string, any>;
+  metrics?: Record<string, unknown>;
 }
 
 export interface ProjectAssessment {
   id: string;
   student_id?: string | null;
+  candidate_id?: string | null;
   student_name?: string;
   student_email?: string;
   student_university?: string | null;
@@ -1849,8 +1855,8 @@ export interface ProjectAssessment {
   strengths: string[];
   improvements: string[];
   technologies: string[];
-  repo_metadata?: Record<string, any>;
-  repository_metadata?: Record<string, any>;
+  repo_metadata?: Record<string, unknown>;
+  repository_metadata?: Record<string, unknown>;
   questions?: ProjectAssessmentQuestion[];
   questions_count?: number;
   student_answers?: Record<string, string>;
@@ -1996,7 +2002,7 @@ export interface FacultyJobInterviewDetails {
     designation?: string;
     base_salary_lpa?: number | string;
     joining_date?: string;
-    [key: string]: any;
+    [key: string]: unknown;
   } | null;
 }
 
@@ -2058,7 +2064,7 @@ export interface InterviewDecisionPayload {
   rating?: number | null;
   feedback?: string | null;
   notes?: string | null;
-  offer_details?: Record<string, any> | null;
+  offer_details?: Record<string, unknown> | null;
 }
 
 export interface TrainingRecommendation {

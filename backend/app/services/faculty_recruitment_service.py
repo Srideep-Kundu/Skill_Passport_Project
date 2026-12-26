@@ -14,7 +14,6 @@ Allows Faculty/Academicians to:
 
 from datetime import UTC, datetime
 from uuid import UUID
-import uuid
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -23,7 +22,6 @@ from app.models import (
     Academician,
     FacultyJobApplication,
     FacultyNotification,
-    Institution,
     InstitutionFacultyJob,
 )
 from app.schemas.contracts import (

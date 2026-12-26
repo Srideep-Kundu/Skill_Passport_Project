@@ -9,16 +9,19 @@ from fastapi import HTTPException, status
 from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.domain import Skill, Student, StudentAchievement, StudentSkill, VerificationTier
+from app.models.domain import (
+    Skill,
+    Student,
+    StudentAchievement,
+    StudentSkill,
+    VerificationTier,
+)
 from app.models.social import (
-    SocialBlock,
     SocialConnection,
     SocialFollow,
-    SocialPost,
     SocialPrivacyPreference,
 )
 from app.schemas.social import (
-    SocialAuthorSummary,
     SocialConnectionRequestOut,
     SocialNetworkOverviewOut,
     SocialNetworkUserOut,
@@ -29,7 +32,6 @@ from app.services.social_notification_service import create_social_notification
 from app.services.social_privacy_service import (
     can_view_full_profile,
     get_blocked_user_ids,
-    get_connected_user_ids,
     get_or_create_privacy_preferences,
     is_blocked_between,
     utc_now,
@@ -485,17 +487,16 @@ async def send_connection_request(
             status.HTTP_403_FORBIDDEN,
             "This user is not accepting new connection requests.",
         )
-    if policy == "same_institution":
-        if not (
-            requester.university
-            and recipient.university
-            and requester.university.strip().lower()
-            == recipient.university.strip().lower()
-        ):
-            raise HTTPException(
-                status.HTTP_403_FORBIDDEN,
-                "This user only accepts connection requests from their institution.",
-            )
+    if policy == "same_institution" and not (
+        requester.university
+        and recipient.university
+        and requester.university.strip().lower()
+        == recipient.university.strip().lower()
+    ):
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "This user only accepts connection requests from their institution.",
+        )
     if policy == "mutual_connections":
         _, _, _, adj = await _load_relationships_map(session, requester.id)
         if not (adj.get(requester.id, set()) & adj.get(recipient_id, set())):

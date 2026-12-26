@@ -6,13 +6,12 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_session
-from app.core.security import current_principal, require_role
+from app.core.security import require_role
 from app.models import Student
 from app.schemas.contracts import (
     CourseEnrollmentResponse,
     CourseProgressUpdate,
     FacultyVideoListResponse,
-    FacultyVideoResponse,
     LearningCourseResponse,
 )
 from app.services import academician_service

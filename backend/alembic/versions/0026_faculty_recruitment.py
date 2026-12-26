@@ -5,6 +5,7 @@ Revises: 0025_training_planner
 """
 
 import sqlalchemy as sa
+
 from alembic import op
 
 revision = "0026_faculty_recruitment"

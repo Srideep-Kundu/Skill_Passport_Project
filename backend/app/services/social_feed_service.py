@@ -4,7 +4,7 @@ import base64
 import re
 import uuid
 from collections import defaultdict
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlparse
 
@@ -64,7 +64,6 @@ from app.schemas.social import (
     SocialEvidenceSelectableOut,
     SocialFeedbackRequestOut,
     SocialFeedPageOut,
-    SocialNetworkUserOut,
     SocialPollOptionOut,
     SocialPostCreate,
     SocialPostOut,
@@ -1223,9 +1222,12 @@ async def get_feed(
             blocked_ids=blocked_ids,
         ):
             continue
-        if feed_filter == "following":
-            if p.author_id != viewer.id and p.author_id not in (following_ids | connected_ids):
-                continue
+        if (
+            feed_filter == "following"
+            and p.author_id != viewer.id
+            and p.author_id not in (following_ids | connected_ids)
+        ):
+            continue
         if feed_filter == "campus":
             auth_univ = author_univ_map.get(p.author_id)
             if not (
@@ -1260,7 +1262,7 @@ async def get_feed(
             created = (
                 post.created_at
                 if post.created_at.tzinfo
-                else post.created_at.replace(tzinfo=timezone.utc)
+                else post.created_at.replace(tzinfo=UTC)
             )
             age_hours = max(0.0, (now - created).total_seconds() / 3600.0)
             recency = 1.0 / (1.0 + age_hours / 36.0)
@@ -1563,13 +1565,13 @@ async def list_comments(
         nodes[row.id] = node
 
     for row in visible_rows:
-        node = nodes.get(row.id)
-        if node is None:
+        comment_node = nodes.get(row.id)
+        if comment_node is None:
             continue
         if row.parent_comment_id and row.parent_comment_id in nodes:
-            nodes[row.parent_comment_id].replies.append(node)
+            nodes[row.parent_comment_id].replies.append(comment_node)
         else:
-            roots.append(node)
+            roots.append(comment_node)
     return roots
 
 
@@ -2005,7 +2007,6 @@ async def list_compatible_skill_exchanges(
             viewer_skill_display.get(k, k)
             for k in sorted(viewer_skills_lower & learn_lower)
         ]
-        want_to_learn = (learn_interests & teach_lower) or teach_lower
         overlap_score = len(can_teach_them) * 3 + len(learn_interests & teach_lower) * 2
         if can_teach_them:
             reason = f"You can teach {', '.join(can_teach_them[:2])}; they teach {', '.join(list(off.teach_skills)[:2])}"

@@ -5,9 +5,10 @@ Revises: 0030_student_profile_picture
 Create Date: 2026-12-26
 """
 
-from alembic import op
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
+
+from alembic import op
 
 revision = "0031_social_networking_module"
 down_revision = "0030_student_profile_picture"

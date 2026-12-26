@@ -3,27 +3,25 @@
 Provides authoritative server-side violation processing, integrity scoring,
 evidence retention, and secure recruiter/student report generation.
 """
+import uuid
 from datetime import UTC, datetime
 from uuid import UUID
-import uuid
 
-from sqlalchemy import select, and_
+from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.models import (
     Assessment,
-    ProjectAssessment,
+    KeyboardMetrics,
     ProctoringEvent,
     ProctoringEvidence,
     ProctoringRiskLevel,
     ProctoringSession,
     ProctoringSessionStatus,
-    KeyboardMetrics,
-    Student,
+    ProjectAssessment,
 )
 from app.schemas.contracts import (
-    ProctoringEventCreate,
     ProctoringEventsBatchRequest,
     ProctoringEvidenceUploadRequest,
     ProctoringKeyboardMetricsCreate,
@@ -35,7 +33,6 @@ from app.schemas.contracts import (
     ProctoringSnapshotItem,
     ProctoringViolationItem,
 )
-
 
 PENALTY_WEIGHTS: dict[str, float] = {
     "TAB_SWITCH": 10.0,

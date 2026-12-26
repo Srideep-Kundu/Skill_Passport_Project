@@ -84,9 +84,9 @@ async def lifespan(app: FastAPI):
                 from seed.seed_skills import seed_skills
                 try:
                     await seed_skills()
-                except Exception as e:
+                except (SQLAlchemyError, RuntimeError, OSError, ValueError) as e:
                     logger.info("seed_skills_notice", extra={"detail": str(e)})
-            except Exception as seed_err:
+            except (ImportError, SQLAlchemyError, RuntimeError, OSError) as seed_err:
                 logger.info("seed_notice", extra={"detail": str(seed_err)})
     except Exception as _startup_exc:  # noqa: BLE001 - preserve teammate fail-soft startup behavior
         logger.warning(

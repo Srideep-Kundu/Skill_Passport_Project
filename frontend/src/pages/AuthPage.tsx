@@ -238,6 +238,10 @@ export function AuthPage({
     },
   });
 
+  const [isGitHubLoading, setIsGitHubLoading] = useState<boolean>(false);
+  const [isGitHubExchanging, setIsGitHubExchanging] = useState<boolean>(false);
+  const [showGitHubRoleModal, setShowGitHubRoleModal] = useState<boolean>(false);
+
   // URL query parameter auto-detection
   useEffect(() => {
     try {
@@ -457,10 +461,6 @@ export function AuthPage({
       setIsGoogleSubmitting(false);
     }
   }
-
-  const [isGitHubLoading, setIsGitHubLoading] = useState<boolean>(false);
-  const [isGitHubExchanging, setIsGitHubExchanging] = useState<boolean>(false);
-  const [showGitHubRoleModal, setShowGitHubRoleModal] = useState<boolean>(false);
 
   async function triggerGitHubRedirect(targetRole: "student" | "recruiter") {
     setIsGitHubLoading(true);

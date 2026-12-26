@@ -4,7 +4,6 @@ import base64
 import uuid
 from collections import defaultdict
 from datetime import datetime
-from typing import Any
 
 from fastapi import HTTPException, status
 from sqlalchemy import and_, desc, func, or_, select
@@ -388,9 +387,6 @@ async def list_conversations(
         )
     ).all()
 
-    peer_ids = [
-        c.user_b_id if c.user_a_id == viewer.id else c.user_a_id for c in convs
-    ]
     filtered_convs = [
         c
         for c in convs
@@ -620,8 +616,8 @@ async def send_message(
             )
 
     now = utc_now()
-    peer_online_map = await realtime_hub.batch_online_status([peer_id])
-    delivered_at = now if peer_online_map.get(peer_id, False) else now
+    await realtime_hub.batch_online_status([peer_id])
+    delivered_at = now
 
     msg = SocialMessage(
         conversation_id=conv.id,

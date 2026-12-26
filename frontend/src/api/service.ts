@@ -69,6 +69,7 @@ import type {
   PlacementCandidateRanking,
   PlacementDrive,
   ProjectApplication,
+  ProjectAssessmentSummary,
   ProviderStatusItem,
   RecruiterAnalyticsOverview,
   RecruiterEvidenceConsent,
@@ -534,11 +535,11 @@ export const api = {
       body: JSON.stringify({ questions }),
     }, token),
   getStudentProjectAssessments: async (token: string) => {
-    const res = await request<any>("/student/project-assessments", {}, token);
+    const res = await request<ProjectAssessmentSummary[] | ProjectAssessmentList>("/student/project-assessments", {}, token);
     if (Array.isArray(res)) {
       return { total: res.length, items: res };
     }
-    return res as ProjectAssessmentList;
+    return res;
   },
   getStudentProjectAssessmentDetail: (id: string, token: string) =>
     request<ProjectAssessment>(`/student/project-assessments/${encodeURIComponent(id)}`, {}, token),

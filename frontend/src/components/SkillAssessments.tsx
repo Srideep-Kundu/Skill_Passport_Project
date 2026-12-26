@@ -20,7 +20,13 @@ import {
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { api } from "../api/service";
-import type { Assessment, AssessmentAttempt, ProjectAssessment, ProctoringReport } from "../api/types";
+import type {
+  Assessment,
+  AssessmentAttempt,
+  ProctoringReport,
+  ProjectAssessment,
+  ProjectAssessmentSummary,
+} from "../api/types";
 import { toast } from "sonner";
 import { EditorialButton } from "./ui/EditorialPrimitives";
 import { DUMMY_PROJECT_ASSESSMENTS } from "../data/projectAssessmentDummyData";
@@ -330,14 +336,25 @@ export function SkillAssessments({ token, onAssessmentCompleted, defaultMode }: 
   }, [defaultMode]);
 
   // Pre-assessment System Check State
-  const [pendingPreCheck, setPendingPreCheck] = useState<{
-    type: "diagnostic" | "project";
-    assessmentId: string;
-    title: string;
-    duration: number;
-    questionCount: number;
-    rawPayload?: any;
-  } | null>(null);
+  const [pendingPreCheck, setPendingPreCheck] = useState<
+    | {
+        type: "diagnostic";
+        assessmentId: string;
+        title: string;
+        duration: number;
+        questionCount: number;
+        rawPayload: Assessment;
+      }
+    | {
+        type: "project";
+        assessmentId: string;
+        title: string;
+        duration: number;
+        questionCount: number;
+        rawPayload: ProjectAssessment;
+      }
+    | null
+  >(null);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
 
   // Diagnostic tests state
@@ -412,7 +429,7 @@ export function SkillAssessments({ token, onAssessmentCompleted, defaultMode }: 
       const items = Array.isArray(res?.items) ? res.items : (Array.isArray(res) ? res : []);
       if (items.length > 0) {
         // Merge with dummy assessments not in backend list
-        const ids = new Set(items.map((i: any) => i.id));
+        const ids = new Set(items.map((i: ProjectAssessmentSummary) => i.id));
         const extra = DUMMY_PROJECT_ASSESSMENTS.filter((d) => !ids.has(d.id));
         setProjectAssessments([...items, ...extra]);
       } else {
@@ -591,7 +608,7 @@ export function SkillAssessments({ token, onAssessmentCompleted, defaultMode }: 
       if (isAutoSubmit) {
         toast.error(`Assessment Auto-Submitted due to proctoring infractions. Evaluated Score: ${fallbackResult.percentage}%.`);
       } else {
-        toast.success(`Diagnostic assessment evaluated! Integrity Trust: ${(diagnosticProctoringReport as any)?.overall_integrity_score ?? 98}%`);
+        toast.success(`Diagnostic assessment evaluated! Integrity Trust: ${diagnosticProctoringReport?.overall_integrity_score ?? 98}%`);
       }
     } finally {
       setSubmittingDiagnostic(false);
@@ -676,8 +693,8 @@ export function SkillAssessments({ token, onAssessmentCompleted, defaultMode }: 
       setDetailProjectAssessment(updated);
       setDetailReportTab("report");
       if (onAssessmentCompleted) onAssessmentCompleted();
-    } catch (err: any) {
-      toast.error(err?.message || "Failed to submit assessment answers");
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to submit assessment answers");
     } finally {
       setIsSubmittingProjectQuiz(false);
     }

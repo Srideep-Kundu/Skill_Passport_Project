@@ -1,6 +1,4 @@
 """Tests for Faculty Video Lectures Upload & Student Discovery by Faculty Name."""
-import uuid
-from datetime import UTC, datetime
 
 import httpx
 import pytest

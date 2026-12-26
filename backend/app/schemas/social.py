@@ -416,7 +416,7 @@ class SocialCommentOut(APIModel):
     is_helpful: bool = False
     reaction_counts: dict[str, int] = Field(default_factory=dict)
     reacted_by_me: bool = False
-    replies: list["SocialCommentOut"] = Field(default_factory=list)
+    replies: list[SocialCommentOut] = Field(default_factory=list)
     created_at: datetime
     updated_at: datetime
 

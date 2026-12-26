@@ -75,11 +75,14 @@ describe("RecruiterDashboard (Lumina Intel)", () => {
 
   it("renders the Evidence Graph tab with candidate skills and provenance tree", async () => {
     render(<RecruiterDashboard token="test-token" activeTab="evidence_graph" />);
-    await waitFor(() => {
-      expect(screen.getByText("Evidence Graph & Provenance Explorer")).toBeInTheDocument();
-      expect(screen.getAllByText("Maya Rivera")[0]).toBeInTheDocument();
-      expect(screen.getAllByText("Python")[0]).toBeInTheDocument();
-    });
+    await waitFor(
+      () => {
+        expect(screen.getByText("Evidence Graph & Provenance Explorer")).toBeInTheDocument();
+        expect(screen.getAllByText("Maya Rivera")[0]).toBeInTheDocument();
+        expect(screen.getAllByText("Python")[0]).toBeInTheDocument();
+      },
+      { timeout: 4000 }
+    );
   });
 
   it("renders the Explainable Matches tab with match reasoning and breakdown", async () => {

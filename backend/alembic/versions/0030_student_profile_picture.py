@@ -5,6 +5,7 @@ Revises: 0029_github_oauth_identity
 """
 
 import sqlalchemy as sa
+
 from alembic import op
 
 revision = "0030_student_profile_picture"

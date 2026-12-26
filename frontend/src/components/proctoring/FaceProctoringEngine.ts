@@ -12,7 +12,7 @@ import type {
   ObjectDetectorResult,
 } from "@mediapipe/tasks-vision";
 
-let cachedFilesetResolver: any = null;
+let cachedFilesetResolver: Awaited<ReturnType<typeof import("@mediapipe/tasks-vision").FilesetResolver["forVisionTasks"]>> | null = null;
 
 import { EyeLandmarkExtractor, type ExtractedEyeMetrics } from "./EyeLandmarkExtractor";
 import { BlinkDetector, type BlinkDetectorMetrics } from "./BlinkDetector";
@@ -79,7 +79,7 @@ export interface FaceViolationEvent {
   durationMs: number;
   confidence: number;
   timestamp: string;
-  metadata: Record<string, any>;
+  metadata: Record<string, unknown>;
 }
 
 export class FaceProctoringEngine {
@@ -277,8 +277,8 @@ export class FaceProctoringEngine {
       this.isInitializing = false;
       this.lastComputedState.isModelReady = true;
       return true;
-    } catch (err: any) {
-      this.modelError = err?.message || "Using client vision fallback";
+    } catch (err: unknown) {
+      this.modelError = err instanceof Error ? err.message : "Using client vision fallback";
       this.isInitializing = false;
       this.isReady = true;
       this.lastComputedState.isModelReady = true;
@@ -513,7 +513,7 @@ export class FaceProctoringEngine {
   private analyzeResult(result: FaceLandmarkerResult, now: number): FaceProctoringState {
     const faceCount = result.faceLandmarks ? result.faceLandmarks.length : 0;
     let headPose: HeadPose = { yaw: 0, pitch: 0, roll: 0 };
-    let confidence = 0.95;
+    const confidence = 0.95;
     let landmarks = null;
     let eyeMetrics: ExtractedEyeMetrics = {
       leftEye: null,

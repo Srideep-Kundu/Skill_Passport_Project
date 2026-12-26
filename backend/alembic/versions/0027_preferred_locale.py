@@ -5,6 +5,7 @@ Revises: 0026_faculty_recruitment
 """
 
 import sqlalchemy as sa
+
 from alembic import op
 
 revision = "0027_preferred_locale"

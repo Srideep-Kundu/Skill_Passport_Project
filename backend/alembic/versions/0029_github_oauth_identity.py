@@ -5,6 +5,7 @@ Revises: 0028_remove_retired_locales
 """
 
 import sqlalchemy as sa
+
 from alembic import op
 
 revision = "0029_github_oauth_identity"

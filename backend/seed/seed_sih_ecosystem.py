@@ -3,6 +3,8 @@ import asyncio
 import uuid
 from datetime import UTC, datetime, timedelta
 
+from sqlalchemy import select
+
 from app.core.config import get_settings
 from app.core.db import SessionLocal
 from app.core.security import hash_password
@@ -42,7 +44,6 @@ from app.models import (
     VerificationTier,
 )
 from app.services.matching_service import recompute_matches_for_internship
-from sqlalchemy import select
 
 _NOW = datetime.now(UTC)
 DEMO_PASSWORD_HASH = hash_password("demo123")

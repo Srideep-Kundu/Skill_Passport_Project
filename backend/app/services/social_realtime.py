@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import json
 import logging
 import time
@@ -8,8 +7,9 @@ import uuid
 from collections import defaultdict
 from typing import Any
 
-from fastapi import WebSocket
+from fastapi import WebSocket, WebSocketDisconnect
 from redis.asyncio import Redis
+from redis.exceptions import RedisError
 
 from app.core.config import get_settings
 
@@ -58,8 +58,9 @@ class SocialRealtimeHub:
                     await client.delete(key)
             finally:
                 await client.aclose()
-        except Exception:
+        except (RedisError, OSError) as exc:
             # Presence degrades cleanly to local process tracking when Redis is absent in tests
+            logger.debug("social_presence_redis_unavailable", extra={"error": str(exc)})
             return
 
     async def batch_online_status(self, user_ids: list[uuid.UUID]) -> dict[uuid.UUID, bool]:
@@ -83,7 +84,8 @@ class SocialRealtimeHub:
                         result[uid] = True
             finally:
                 await client.aclose()
-        except Exception:
+        except (RedisError, OSError) as exc:
+            logger.debug("social_presence_batch_redis_unavailable", extra={"error": str(exc)})
             return result
         return result
 
@@ -96,7 +98,8 @@ class SocialRealtimeHub:
         for ws in sockets:
             try:
                 await ws.send_text(payload)
-            except Exception:
+            except (WebSocketDisconnect, RuntimeError, OSError) as exc:
+                logger.debug("social_ws_send_failed", extra={"error": str(exc)})
                 stale.append(ws)
         for ws in stale:
             await self.unregister(user_id, ws)
@@ -127,7 +130,8 @@ class SocialRealtimeHub:
                 )
             finally:
                 await client.aclose()
-        except Exception:
+        except (RedisError, OSError) as exc:
+            logger.debug("social_pubsub_unavailable", extra={"error": str(exc)})
             return
 
 

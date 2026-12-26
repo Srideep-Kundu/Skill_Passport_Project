@@ -2,6 +2,8 @@
 
 import asyncio
 
+from sqlalchemy import func, select
+
 from app.core.db import SessionLocal
 from app.models import (
     Academician,
@@ -29,8 +31,6 @@ from app.models import (
     UserDocument,
     VerificationCheck,
 )
-from sqlalchemy import func, select
-
 from seed.seed_demo_data import DEMO_STUDENT_EMAIL, _assert_demo_environment
 
 

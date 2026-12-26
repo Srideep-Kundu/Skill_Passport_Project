@@ -133,7 +133,7 @@ async def toggle_candidate_shortlist(
     response_model=ProjectAssessmentResponse,
 )
 async def update_assessment_questions(
-    assessment_id: str,
+    assessment_id: UUID,
     payload: ProjectAssessmentQuestionsUpdateRequest,
     recruiter: Annotated[Recruiter, Depends(require_role("recruiter"))],
     session: Annotated[AsyncSession, Depends(get_session)],
