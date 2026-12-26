@@ -7,7 +7,6 @@ and strict Zero-PII sanitization ensuring zero demographic proxies enter matchin
 from __future__ import annotations
 
 import hashlib
-import os
 import re
 import uuid
 from typing import Final
@@ -16,6 +15,40 @@ from urllib.parse import urlencode
 from pydantic import BaseModel
 
 from app.core.config import get_settings
+
+SIMULATED_DIGILOCKER_ENVIRONMENTS: Final[frozenset[str]] = frozenset({"demo", "test"})
+DIGILOCKER_UNAVAILABLE_MESSAGE: Final = "DigiLocker verification is currently unavailable."
+
+
+class DigiLockerUnavailableError(RuntimeError):
+    """Raised when DigiLocker verification is unavailable in the current environment."""
+
+
+def is_simulated_digilocker_allowed(environment: str | None = None) -> bool:
+    """Return True only for exact allowlisted demo/test environments.
+
+    Unknown, empty, development, staging, mixed-case, and production values
+    fail closed. Presence of provider credentials never enables mock flows.
+    """
+    env = get_settings().environment if environment is None else environment
+    return isinstance(env, str) and env in SIMULATED_DIGILOCKER_ENVIRONMENTS
+
+
+def is_unproven_digilocker_evidence(evidence: object | None) -> bool:
+    """Return True when an Evidence-like object represents simulated or legacy DigiLocker data."""
+    if evidence is None:
+        return False
+    ev_type = getattr(evidence, "evidence_type", None)
+    ev_type_val = str(getattr(ev_type, "value", ev_type) or "")
+    external_url = getattr(evidence, "external_url", None) or ""
+    raw_metadata = getattr(evidence, "raw_metadata", None)
+    metadata = raw_metadata if isinstance(raw_metadata, dict) else {}
+    return (
+        ev_type_val == "digilocker_credential"
+        or str(external_url).startswith("in.gov.digilocker")
+        or metadata.get("simulated") is True
+        or metadata.get("verification_source") == "simulated_demo"
+    )
 
 
 class DigiLockerDocMetadata(BaseModel):
@@ -28,6 +61,8 @@ class DigiLockerDocMetadata(BaseModel):
     signature_verified: bool
     cert_sha256: str
     apaar_id_hash: str | None = None
+    simulated: bool = True
+    verification_source: str = "simulated_demo"
 
 
 class DigiLockerDocument(BaseModel):
@@ -66,31 +101,35 @@ def sanitize_pii(raw_text: str) -> str:
 
 
 def generate_auth_params(redirect_uri: str, state: str | None = None) -> dict[str, str]:
-    """Generate DigiLocker OAuth 2.0 authorization parameters with PKCE state."""
-    settings = get_settings()
-    client_id = (
-        settings.digilocker_client_id or os.getenv("DIGILOCKER_CLIENT_ID") or ""
-    ).strip()
-    if not client_id:
-        raise ValueError("DIGILOCKER_CLIENT_ID must be configured in environment settings.")
+    """Generate local synthetic DigiLocker demonstration parameters in allowlisted environments.
+
+    Never constructs a live external DigiLocker authorization URL and never requires
+    real DigiLocker credentials.
+    """
+    if not is_simulated_digilocker_allowed():
+        raise DigiLockerUnavailableError(DIGILOCKER_UNAVAILABLE_MESSAGE)
     auth_state = state or uuid.uuid4().hex
+    client_id = "simulated-demo-client"
     query = urlencode(
         {
             "response_type": "code",
             "client_id": client_id,
             "state": auth_state,
             "redirect_uri": redirect_uri,
+            "simulated": "true",
         }
     )
     return {
-        "auth_url": f"https://digilocker.meripehchan.gov.in/public/oauth2/1/authorize?{query}",
+        "auth_url": f"local-demo://digilocker/simulated-authorize?{query}",
         "state": auth_state,
         "client_id": client_id,
     }
 
 
 def get_available_academic_credentials() -> list[DigiLockerDocument]:
-    """Return standard accredited academic credentials discoverable in DigiLocker."""
+    """Return simulated academic credentials only in explicitly allowlisted demo/test environments."""
+    if not is_simulated_digilocker_allowed():
+        return []
     return [
         DigiLockerDocument(
             doc_id="NPTEL-DL-2025-9921",
@@ -108,9 +147,11 @@ def get_available_academic_credentials() -> list[DigiLockerDocument]:
                 doc_id="NPTEL-DL-2025-9921",
                 doc_name="Deep Learning & Neural Networks Specialization",
                 issued_date="2025-11-20",
-                signature_verified=True,
+                signature_verified=False,
                 cert_sha256=hashlib.sha256(b"NPTEL-DL-2025-9921-VERIFIED").hexdigest(),
                 apaar_id_hash=hashlib.sha256(b"APAAR-9901-2025").hexdigest(),
+                simulated=True,
+                verification_source="simulated_demo",
             ),
         ),
         DigiLockerDocument(
@@ -129,9 +170,11 @@ def get_available_academic_credentials() -> list[DigiLockerDocument]:
                 doc_id="UNIV-BTECH-CS-2026-4401",
                 doc_name="B.Tech Computer Science Official Transcript",
                 issued_date="2026-05-15",
-                signature_verified=True,
+                signature_verified=False,
                 cert_sha256=hashlib.sha256(b"UNIV-BTECH-CS-2026-4401-VERIFIED").hexdigest(),
                 apaar_id_hash=hashlib.sha256(b"APAAR-9901-2025").hexdigest(),
+                simulated=True,
+                verification_source="simulated_demo",
             ),
         ),
         DigiLockerDocument(
@@ -150,9 +193,11 @@ def get_available_academic_credentials() -> list[DigiLockerDocument]:
                 doc_id="AICTE-SKILL-GENAI-2025-102",
                 doc_name="AICTE Generative AI Certified Developer",
                 issued_date="2025-12-10",
-                signature_verified=True,
+                signature_verified=False,
                 cert_sha256=hashlib.sha256(b"AICTE-SKILL-GENAI-2025-102-VERIFIED").hexdigest(),
                 apaar_id_hash=hashlib.sha256(b"APAAR-9901-2025").hexdigest(),
+                simulated=True,
+                verification_source="simulated_demo",
             ),
         ),
     ]

@@ -1683,6 +1683,8 @@ export interface DigiLockerDocMetadata {
   signature_verified: boolean;
   cert_sha256: string;
   apaar_id_hash?: string | null;
+  simulated?: boolean;
+  verification_source?: string;
 }
 
 export interface DigiLockerDocument {
@@ -1704,6 +1706,8 @@ export interface DigiLockerStatus {
   masked_aadhaar?: string | null;
   available_documents_count: number;
   imported_credentials_count: number;
+  is_simulated?: boolean;
+  provider_verified?: boolean;
 }
 
 export interface DigiLockerAuthParams {
@@ -1725,6 +1729,8 @@ export interface DigiLockerImportResult {
   verification_tier: string;
   signature_verified: boolean;
   message: string;
+  is_simulated?: boolean;
+  provider_verified?: boolean;
 }
 
 // =========================================================================

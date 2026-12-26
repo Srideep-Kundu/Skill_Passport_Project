@@ -14,18 +14,25 @@ from app.core.db import Base, create_matching_view, get_session
 from app.core.security import create_access_token
 from app.main import app
 from app.models import (
+    AuditLog,
     Evidence,
     EvidenceType,
+    ExtractionJob,
     Role,
     Student,
+    StudentDigiLockerAccount,
     VerificationCheck,
 )
 from app.services import aadhaar_gateway_service, digilocker_service
 from app.services.digilocker_service import (
+    DIGILOCKER_UNAVAILABLE_MESSAGE,
+    DigiLockerUnavailableError,
     generate_auth_params,
     get_available_academic_credentials,
+    is_simulated_digilocker_allowed,
     sanitize_pii,
 )
+from app.services.verification_service import verify_github_evidence
 
 
 @pytest_asyncio.fixture
@@ -79,29 +86,284 @@ def test_digilocker_pii_sanitization():
 
 
 def test_digilocker_auth_params(monkeypatch: pytest.MonkeyPatch):
-    """Test OAuth 2.0 PKCE auth parameter creation uses configured client_id."""
+    """Simulated auth parameters use a local synthetic URI and never hit the live provider."""
     base = get_settings()
     monkeypatch.setattr(
         digilocker_service,
         "get_settings",
-        lambda: base.model_copy(update={"digilocker_client_id": "TEST_DIGILOCKER_CLIENT"}),
+        lambda: base.model_copy(
+            update={"environment": "test", "digilocker_client_id": None}
+        ),
     )
     params = generate_auth_params(redirect_uri="http://localhost:5173/callback")
-    assert "auth_url" in params
-    assert "meripehchan.gov.in" in params["auth_url"]
+    assert params["auth_url"].startswith("local-demo://digilocker/simulated-authorize?")
+    assert "meripehchan.gov.in" not in params["auth_url"]
+    assert "simulated=true" in params["auth_url"]
     assert "state" in params
-    assert params["client_id"] == "TEST_DIGILOCKER_CLIENT"
+    assert params["client_id"] == "simulated-demo-client"
 
 
-def test_available_academic_credentials():
-    """Verify that accredited university and NPTEL credentials contain cryptographic metadata."""
+def test_available_academic_credentials(monkeypatch: pytest.MonkeyPatch):
+    """Verify simulated demo credentials are never marked cryptographically verified."""
+    base = get_settings()
+    monkeypatch.setattr(
+        digilocker_service,
+        "get_settings",
+        lambda: base.model_copy(update={"environment": "demo"}),
+    )
     docs = get_available_academic_credentials()
     assert len(docs) >= 3
 
     nptel = next(d for d in docs if "nptel" in d.issuer_id)
-    assert nptel.metadata.signature_verified is True
+    assert nptel.metadata.signature_verified is False
+    assert nptel.metadata.simulated is True
+    assert nptel.metadata.verification_source == "simulated_demo"
     assert len(nptel.metadata.cert_sha256) == 64
     assert len(nptel.verifiable_skills) > 0
+
+
+@pytest.mark.parametrize(
+    "env_value",
+    [
+        "production",
+        "PRODUCTION",
+        "development",
+        "staging",
+        "",
+        "Demo",
+        "TEST",
+        "demo ",
+        " test",
+        "unknown",
+    ],
+)
+def test_simulated_digilocker_env_allowlist_fails_closed(
+    env_value: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Only exact 'demo' and 'test' environments allow simulated DigiLocker flows."""
+    assert is_simulated_digilocker_allowed(env_value) is False
+    base = get_settings()
+    monkeypatch.setattr(
+        digilocker_service,
+        "get_settings",
+        lambda: base.model_copy(
+            update={
+                "environment": env_value,
+                "digilocker_client_id": "DUMMY_CLIENT_ID",
+                "digilocker_client_secret": "DUMMY_CLIENT_SECRET",
+            }
+        ),
+    )
+    assert get_available_academic_credentials() == []
+    with pytest.raises(DigiLockerUnavailableError, match=DIGILOCKER_UNAVAILABLE_MESSAGE):
+        generate_auth_params(redirect_uri="http://localhost:5173/callback")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "env_value",
+    [
+        "production",
+        "development",
+        "staging",
+        "",
+        "Demo",
+        "TEST",
+        "unknown",
+    ],
+)
+async def test_digilocker_endpoints_reject_non_allowlisted_environments_without_mutations(
+    digilocker_client: tuple[AsyncClient, async_sessionmaker[AsyncSession]],
+    monkeypatch: pytest.MonkeyPatch,
+    env_value: str,
+) -> None:
+    """Simulated linking and import fail closed with zero DB side effects outside demo/test."""
+    client, factory = digilocker_client
+    base = get_settings()
+    monkeypatch.setattr(
+        digilocker_service,
+        "get_settings",
+        lambda: base.model_copy(
+            update={
+                "environment": env_value,
+                "digilocker_client_id": "DUMMY_CLIENT_ID",
+                "digilocker_client_secret": "DUMMY_CLIENT_SECRET",
+            }
+        ),
+    )
+
+    student_id = uuid.uuid4()
+    async with factory() as session:
+        session.add(
+            Student(
+                id=student_id,
+                email=f"digi_deny_{uuid.uuid4().hex[:6]}@example.com",
+                password_hash="mockhash",
+                full_name="DigiLocker Denied Student",
+            )
+        )
+        await session.commit()
+
+    headers = {"Authorization": f"Bearer {create_access_token(student_id, role=Role.student.value)}"}
+
+    auth_resp = await client.get("/digilocker/auth-url", headers=headers)
+    assert auth_resp.status_code == 503
+    assert auth_resp.json()["detail"] == DIGILOCKER_UNAVAILABLE_MESSAGE
+
+    cb_resp = await client.post(
+        "/digilocker/callback",
+        json={"code": "forged_code_123", "state": "forged_state", "apaar_id": "APAAR-9901-2025"},
+        headers=headers,
+    )
+    assert cb_resp.status_code == 503
+    assert cb_resp.json()["detail"] == DIGILOCKER_UNAVAILABLE_MESSAGE
+
+    docs_resp = await client.get("/digilocker/documents", headers=headers)
+    assert docs_resp.status_code == 200
+    assert docs_resp.json() == []
+
+    import_resp = await client.post(
+        "/digilocker/import",
+        json={"doc_id": "NPTEL-DL-2025-9921"},
+        headers=headers,
+    )
+    assert import_resp.status_code == 503
+    assert import_resp.json()["detail"] == DIGILOCKER_UNAVAILABLE_MESSAGE
+
+    async with factory() as session:
+        assert (await session.execute(select(StudentDigiLockerAccount))).scalars().all() == []
+        assert (await session.execute(select(Evidence))).scalars().all() == []
+        assert (await session.execute(select(VerificationCheck))).scalars().all() == []
+        assert (await session.execute(select(ExtractionJob))).scalars().all() == []
+        assert (await session.execute(select(AuditLog))).scalars().all() == []
+
+
+@pytest.mark.asyncio
+async def test_legacy_linked_digilocker_account_not_reported_provider_verified(
+    digilocker_client: tuple[AsyncClient, async_sessionmaker[AsyncSession]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Legacy linked accounts must never claim genuine provider verification in production."""
+    client, factory = digilocker_client
+    base = get_settings()
+    monkeypatch.setattr(
+        digilocker_service,
+        "get_settings",
+        lambda: base.model_copy(
+            update={
+                "environment": "production",
+                "digilocker_client_id": "DUMMY_CLIENT_ID",
+                "digilocker_client_secret": "DUMMY_CLIENT_SECRET",
+            }
+        ),
+    )
+
+    student_id = uuid.uuid4()
+    async with factory() as session:
+        session.add(
+            Student(
+                id=student_id,
+                email=f"digi_legacy_{uuid.uuid4().hex[:6]}@example.com",
+                password_hash="mockhash",
+                full_name="Legacy Linked Student",
+            )
+        )
+        session.add(
+            StudentDigiLockerAccount(
+                student_id=student_id,
+                digilocker_id_hash="a" * 64,
+                is_linked=True,
+            )
+        )
+        await session.commit()
+
+    headers = {"Authorization": f"Bearer {create_access_token(student_id, role=Role.student.value)}"}
+    status_resp = await client.get("/digilocker/status", headers=headers)
+    assert status_resp.status_code == 200
+    body = status_resp.json()
+    assert body["is_linked"] is True
+    assert body["provider_verified"] is False
+    assert body["is_simulated"] is False
+    assert body["available_documents_count"] == 0
+
+
+@pytest.mark.asyncio
+async def test_production_rejection_preserves_existing_records_and_simulated_cannot_overwrite(
+    digilocker_client: tuple[AsyncClient, async_sessionmaker[AsyncSession]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Rejected production calls and simulated callbacks preserve existing identity/evidence records."""
+    client, factory = digilocker_client
+    base = get_settings()
+    student_id = uuid.uuid4()
+    existing_ev_id = uuid.uuid4()
+
+    async with factory() as session:
+        session.add(
+            Student(
+                id=student_id,
+                email=f"digi_preserve_{uuid.uuid4().hex[:6]}@example.com",
+                password_hash="mockhash",
+                full_name="Preserved Student",
+            )
+        )
+        session.add(
+            StudentDigiLockerAccount(
+                student_id=student_id,
+                digilocker_id_hash="f" * 64,
+                apaar_id_hash="e" * 64,
+                is_linked=True,
+            )
+        )
+        session.add(
+            Evidence(
+                id=existing_ev_id,
+                student_id=student_id,
+                evidence_type=EvidenceType.certification,
+                title="Existing Evidence",
+                description="Must remain intact",
+                external_url="in.gov.digilocker.swayam.nptel",
+            )
+        )
+        await session.commit()
+
+    headers = {"Authorization": f"Bearer {create_access_token(student_id, role=Role.student.value)}"}
+
+    # Production rejections leave existing account and evidence unchanged
+    monkeypatch.setattr(
+        digilocker_service,
+        "get_settings",
+        lambda: base.model_copy(update={"environment": "production"}),
+    )
+    assert (await client.post("/digilocker/callback", json={"code": "x", "state": "y"}, headers=headers)).status_code == 503
+    assert (await client.post("/digilocker/import", json={"doc_id": "NPTEL-DL-2025-9921"}, headers=headers)).status_code == 503
+
+    # Simulated demo callback cannot overwrite existing verified account record
+    monkeypatch.setattr(
+        digilocker_service,
+        "get_settings",
+        lambda: base.model_copy(update={"environment": "demo"}),
+    )
+    conflict_resp = await client.post(
+        "/digilocker/callback",
+        json={"code": "sim_code", "state": "sim_state", "aadhaar_number": "123456789012"},
+        headers=headers,
+    )
+    assert conflict_resp.status_code == 409
+
+    async with factory() as session:
+        acc = (
+            await session.execute(
+                select(StudentDigiLockerAccount).where(StudentDigiLockerAccount.student_id == student_id)
+            )
+        ).scalar_one()
+        assert acc.digilocker_id_hash == "f" * 64
+        assert acc.apaar_id_hash == "e" * 64
+        assert acc.is_linked is True
+        ev_rows = (await session.execute(select(Evidence).where(Evidence.student_id == student_id))).scalars().all()
+        assert len(ev_rows) == 1
+        assert ev_rows[0].id == existing_ev_id
 
 
 @pytest.mark.asyncio
@@ -109,13 +371,15 @@ async def test_digilocker_api_flow(
     digilocker_client: tuple[AsyncClient, async_sessionmaker[AsyncSession]],
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """End-to-end test of DigiLocker account linking, doc listing, and import."""
+    """End-to-end test of simulated DigiLocker flow in explicitly allowlisted demo mode."""
     client, factory = digilocker_client
     base = get_settings()
     monkeypatch.setattr(
         digilocker_service,
         "get_settings",
-        lambda: base.model_copy(update={"digilocker_client_id": "TEST_DIGILOCKER_CLIENT"}),
+        lambda: base.model_copy(
+            update={"environment": "demo", "digilocker_client_id": "TEST_DIGILOCKER_CLIENT"}
+        ),
     )
 
     student_id = uuid.uuid4()
@@ -132,17 +396,20 @@ async def test_digilocker_api_flow(
     token = create_access_token(student_id, role=Role.student.value)
     headers = {"Authorization": f"Bearer {token}"}
 
-    # 1. Get Auth URL
+    # 1. Get Auth URL (local synthetic only, never live DigiLocker provider)
     auth_resp = await client.get("/digilocker/auth-url", headers=headers)
     assert auth_resp.status_code == 200
-    assert "auth_url" in auth_resp.json()
+    assert auth_resp.json()["auth_url"].startswith("local-demo://digilocker/simulated-authorize?")
+    assert "meripehchan.gov.in" not in auth_resp.json()["auth_url"]
 
     # 2. Status before linking
     status_resp = await client.get("/digilocker/status", headers=headers)
     assert status_resp.status_code == 200
     assert status_resp.json()["is_linked"] is False
+    assert status_resp.json()["is_simulated"] is True
+    assert status_resp.json()["provider_verified"] is False
 
-    # 3. Callback Handshake
+    # 3. Simulated Callback Handshake (does not persist Aadhaar/APAAR identifiers)
     cb_resp = await client.post(
         "/digilocker/callback",
         json={"code": "auth_code_mock_123", "state": "test_state", "apaar_id": "APAAR-9901-2025"},
@@ -150,15 +417,27 @@ async def test_digilocker_api_flow(
     )
     assert cb_resp.status_code == 200
     assert cb_resp.json()["is_linked"] is True
+    assert cb_resp.json()["is_simulated"] is True
+    assert cb_resp.json()["provider_verified"] is False
+    assert cb_resp.json()["masked_aadhaar"] is None
+    async with factory() as session:
+        acc = (
+            await session.execute(
+                select(StudentDigiLockerAccount).where(StudentDigiLockerAccount.student_id == student_id)
+            )
+        ).scalar_one()
+        assert acc.apaar_id_hash is None
 
     # 4. List Documents
     docs_resp = await client.get("/digilocker/documents", headers=headers)
     assert docs_resp.status_code == 200
     docs = docs_resp.json()
     assert len(docs) >= 3
+    assert docs[0]["metadata"]["signature_verified"] is False
+    assert docs[0]["metadata"]["simulated"] is True
     target_doc_id = docs[0]["doc_id"]
 
-    # 5. Import Credential
+    # 5. Import Simulated Credential (never granted cryptographic verified tier)
     import_resp = await client.post(
         "/digilocker/import",
         json={"doc_id": target_doc_id},
@@ -166,8 +445,10 @@ async def test_digilocker_api_flow(
     )
     assert import_resp.status_code == 201
     data = import_resp.json()
-    assert data["verification_tier"] == "verified"
-    assert data["signature_verified"] is True
+    assert data["verification_tier"] == "unverified"
+    assert data["signature_verified"] is False
+    assert data["is_simulated"] is True
+    assert data["provider_verified"] is False
 
     # Verify Evidence in database
     ev_id = uuid.UUID(data["evidence_id"])
@@ -175,13 +456,21 @@ async def test_digilocker_api_flow(
         ev_stmt = select(Evidence).where(Evidence.id == ev_id)
         evidence = (await session.execute(ev_stmt)).scalar_one()
         assert evidence.evidence_type in (EvidenceType.certification, EvidenceType.digilocker_credential)
-        assert evidence.raw_metadata["signature_verified"] is True
+        assert evidence.raw_metadata["signature_verified"] is False
+        assert evidence.raw_metadata["simulated"] is True
+        assert evidence.raw_metadata["provider_verified"] is False
 
-        # Verify Check
+        # Verify Check reflects simulated/unverified status
         check_stmt = select(VerificationCheck).where(VerificationCheck.evidence_id == ev_id)
         check = (await session.execute(check_stmt)).scalar_one()
-        assert check.result == "passed"
-        assert check.details["signature_verified"] is True
+        assert check.check_type == "digilocker_simulated_credential"
+        assert check.result == "unverified"
+        assert check.details["signature_verified"] is False
+        assert check.details["provider_verified"] is False
+
+        # Downstream automated GitHub verification cannot promote simulated certification evidence
+        run = await verify_github_evidence(session, ev_id)
+        assert run.tier.value == "unverified"
 
     # 6. Unlink
     unlink_resp = await client.delete("/digilocker/unlink", headers=headers)

@@ -21,9 +21,12 @@ from app.models.domain import (
     Skill,
     Student,
     StudentAchievement,
+    StudentDigiLockerAccount,
     StudentSkill,
     VerificationTier,
 )
+from app.models.social import SocialPost, SocialPostEvidence
+from app.services import digilocker_service
 
 
 @pytest_asyncio.fixture
@@ -661,3 +664,470 @@ def test_websocket_realtime_messaging_and_presence(monkeypatch, tmp_path):
                     assert ev_b["payload"]["message"]["body"] == "Hello Bob via WebSocket!"
     finally:
         get_settings.cache_clear()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("env_value", ["production", "development", "staging", "", "Demo"])
+async def test_legacy_digilocker_linkage_cannot_produce_trusted_social_evidence_cards(
+    social_env,
+    monkeypatch: pytest.MonkeyPatch,
+    env_value: str,
+) -> None:
+    """Unproven/legacy DigiLocker linkage and evidence never appear as government-verified cards."""
+    base = get_settings()
+    monkeypatch.setattr(
+        digilocker_service,
+        "get_settings",
+        lambda: base.model_copy(update={"environment": env_value}),
+    )
+
+    session_factory = social_env["session_factory"]
+    alice_id = social_env["alice_id"]
+    dl_account_id = uuid.uuid4()
+    dl_ev_id = uuid.uuid4()
+    dl_skill_id = uuid.uuid4()
+    dl_st_skill_id = uuid.uuid4()
+
+    async with session_factory() as db:
+        db.add(
+            StudentDigiLockerAccount(
+                id=dl_account_id,
+                student_id=alice_id,
+                digilocker_id_hash="b" * 64,
+                is_linked=True,
+            )
+        )
+        skill = Skill(id=dl_skill_id, canonical_name=f"DLSkill-{uuid.uuid4().hex[:6]}", category="AI", aliases=[])
+        db.add(skill)
+        db.add(
+            Evidence(
+                id=dl_ev_id,
+                student_id=alice_id,
+                evidence_type=EvidenceType.certification,
+                title="Legacy DigiLocker Transcript",
+                description="Simulated transcript",
+                external_url="in.gov.digilocker.stateuniv.degree",
+                extraction_status=ExtractionStatus.extracted,
+                raw_metadata={"signature_verified": True},
+            )
+        )
+        await db.flush()
+        db.add(
+            StudentSkill(
+                id=dl_st_skill_id,
+                student_id=alice_id,
+                skill_id=dl_skill_id,
+                source_evidence_id=dl_ev_id,
+                extraction_confidence=0.95,
+                verification_tier=VerificationTier.verified,
+                evidence_span="Simulated transcript",
+            )
+        )
+        await db.commit()
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://testserver"
+    ) as client:
+        ev_opts = await client.get(
+            "/social/evidence-options",
+            headers=_headers(social_env["alice_token"]),
+        )
+        assert ev_opts.status_code == 200
+        items = ev_opts.json()
+
+        # Legacy StudentDigiLockerAccount must not be selectable outside demo/test
+        assert all(item["source_id"] != str(dl_account_id) for item in items)
+
+        # Legacy DigiLocker-derived Evidence must never claim verified tier
+        legacy_ev_cards = [item for item in items if item["source_id"] == str(dl_ev_id)]
+        assert len(legacy_ev_cards) == 1
+        assert legacy_ev_cards[0]["verification_tier"] == "unverified"
+        assert "government" not in (legacy_ev_cards[0]["subtitle"] or "").lower()
+
+        # Derived StudentSkill card from legacy DigiLocker evidence must also be unverified
+        derived_skill_cards = [item for item in items if item["source_id"] == str(dl_st_skill_id)]
+        assert len(derived_skill_cards) == 1
+        assert derived_skill_cards[0]["source_kind"] == "skill"
+        assert derived_skill_cards[0]["verification_tier"] == "unverified"
+        assert "government" not in (derived_skill_cards[0]["subtitle"] or "").lower()
+
+        # Legitimate non-DigiLocker verified skill card remains verified
+        legit_skill_cards = [
+            item for item in items if item["source_id"] == str(social_env["student_skill_id"])
+        ]
+        assert len(legit_skill_cards) == 1
+        assert legit_skill_cards[0]["verification_tier"] == "verified"
+
+
+@pytest.mark.asyncio
+async def test_older_digilocker_source_evidence_outside_recent_limit_caps_derived_skill(
+    social_env,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Provenance check for StudentSkill must not rely on the 30-row recent Evidence query."""
+    from datetime import UTC, datetime, timedelta
+
+    base = get_settings()
+    monkeypatch.setattr(
+        digilocker_service,
+        "get_settings",
+        lambda: base.model_copy(update={"environment": "production"}),
+    )
+
+    session_factory = social_env["session_factory"]
+    alice_id = social_env["alice_id"]
+    old_dl_ev_id = uuid.uuid4()
+    old_dl_skill_id = uuid.uuid4()
+    old_dl_st_skill_id = uuid.uuid4()
+    now = datetime.now(UTC)
+
+    async with session_factory() as db:
+        db.add(
+            Evidence(
+                id=old_dl_ev_id,
+                student_id=alice_id,
+                evidence_type=EvidenceType.digilocker_credential,
+                title="Old DigiLocker Cert",
+                description="Old simulated cert",
+                external_url="in.gov.digilocker.aicte.cert",
+                extraction_status=ExtractionStatus.extracted,
+                submitted_at=now - timedelta(days=90),
+            )
+        )
+        db.add(Skill(id=old_dl_skill_id, canonical_name="OldDLSkill", category="ML", aliases=[]))
+        # Insert 35 newer unrelated evidence rows so old_dl_ev_id falls outside limit(30)
+        for idx in range(35):
+            db.add(
+                Evidence(
+                    student_id=alice_id,
+                    evidence_type=EvidenceType.project,
+                    title=f"Newer Project {idx}",
+                    description="Unrelated project evidence",
+                    submitted_at=now - timedelta(minutes=idx),
+                    extraction_status=ExtractionStatus.extracted,
+                )
+            )
+        await db.flush()
+        db.add(
+            StudentSkill(
+                id=old_dl_st_skill_id,
+                student_id=alice_id,
+                skill_id=old_dl_skill_id,
+                source_evidence_id=old_dl_ev_id,
+                extraction_confidence=0.92,
+                verification_tier=VerificationTier.verified,
+                evidence_span="Old simulated cert",
+            )
+        )
+        await db.commit()
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://testserver"
+    ) as client:
+        ev_opts = await client.get(
+            "/social/evidence-options",
+            headers=_headers(social_env["alice_token"]),
+        )
+        assert ev_opts.status_code == 200
+        items = ev_opts.json()
+        assert all(item["source_id"] != str(old_dl_ev_id) for item in items)
+        skill_cards = [item for item in items if item["source_id"] == str(old_dl_st_skill_id)]
+        assert len(skill_cards) == 1
+        assert skill_cards[0]["verification_tier"] == "unverified"
+
+
+@pytest.mark.asyncio
+async def test_historical_social_post_evidence_snapshots_contained_without_db_mutation(
+    social_env,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Historical trusted DigiLocker SocialPostEvidence snapshots are downgraded at read time only."""
+    from sqlalchemy import select
+
+    base = get_settings()
+    monkeypatch.setattr(
+        digilocker_service,
+        "get_settings",
+        lambda: base.model_copy(update={"environment": "production"}),
+    )
+
+    session_factory = social_env["session_factory"]
+    alice_id = social_env["alice_id"]
+    post_id = uuid.uuid4()
+    dl_ev_id = uuid.uuid4()
+    dl_wallet_id = uuid.uuid4()
+    dl_skill_id = uuid.uuid4()
+    dl_st_skill_id = uuid.uuid4()
+    deleted_dl_source_id = uuid.uuid4()
+
+    card_dl_ev_id = uuid.uuid4()
+    card_dl_wallet_id = uuid.uuid4()
+    card_dl_skill_id = uuid.uuid4()
+    card_missing_dl_id = uuid.uuid4()
+    card_legit_id = uuid.uuid4()
+
+    async with session_factory() as db:
+        db.add(
+            StudentDigiLockerAccount(
+                id=dl_wallet_id,
+                student_id=alice_id,
+                digilocker_id_hash="d" * 64,
+                is_linked=True,
+            )
+        )
+        db.add(
+            Evidence(
+                id=dl_ev_id,
+                student_id=alice_id,
+                evidence_type=EvidenceType.certification,
+                title="Historical DigiLocker Cert",
+                description="Simulated cert",
+                external_url="in.gov.digilocker.swayam.nptel",
+                extraction_status=ExtractionStatus.extracted,
+                raw_metadata={"signature_verified": True},
+            )
+        )
+        db.add(Skill(id=dl_skill_id, canonical_name="HistDLSkill", category="DL", aliases=[]))
+        await db.flush()
+        db.add(
+            StudentSkill(
+                id=dl_st_skill_id,
+                student_id=alice_id,
+                skill_id=dl_skill_id,
+                source_evidence_id=dl_ev_id,
+                extraction_confidence=0.9,
+                verification_tier=VerificationTier.verified,
+                evidence_span="Simulated cert",
+            )
+        )
+        db.add(
+            SocialPost(
+                id=post_id,
+                author_id=alice_id,
+                post_type="text",
+                content="Historical evidence showcase",
+                visibility="public",
+            )
+        )
+        await db.flush()
+        db.add_all(
+            [
+                SocialPostEvidence(
+                    id=card_dl_ev_id,
+                    post_id=post_id,
+                    source_kind="evidence",
+                    source_id=dl_ev_id,
+                    verification_tier="verified",
+                    snapshot_json={
+                        "title": "Historical DigiLocker Cert",
+                        "subtitle": "Certification",
+                        "verification_tier": "verified",
+                        "external_url": "in.gov.digilocker.swayam.nptel",
+                    },
+                ),
+                SocialPostEvidence(
+                    id=card_dl_wallet_id,
+                    post_id=post_id,
+                    source_kind="digilocker",
+                    source_id=dl_wallet_id,
+                    verification_tier="verified",
+                    snapshot_json={
+                        "title": "DigiLocker Academic Credential Wallet Linked",
+                        "subtitle": "Government-backed credential status (no private IDs exposed)",
+                        "verification_tier": "verified",
+                        "source_kind": "digilocker",
+                    },
+                ),
+                SocialPostEvidence(
+                    id=card_dl_skill_id,
+                    post_id=post_id,
+                    source_kind="skill",
+                    source_id=dl_st_skill_id,
+                    verification_tier="verified",
+                    snapshot_json={
+                        "title": "Skill Passport: HistDLSkill",
+                        "subtitle": "DL",
+                        "verification_tier": "verified",
+                        "source_kind": "skill",
+                    },
+                ),
+                SocialPostEvidence(
+                    id=card_missing_dl_id,
+                    post_id=post_id,
+                    source_kind="digilocker",
+                    source_id=deleted_dl_source_id,
+                    verification_tier="verified",
+                    snapshot_json={
+                        "title": "Deleted DigiLocker Credential",
+                        "subtitle": "Government-backed credential",
+                        "verification_tier": "verified",
+                        "source_kind": "digilocker",
+                    },
+                ),
+                SocialPostEvidence(
+                    id=card_legit_id,
+                    post_id=post_id,
+                    source_kind="github",
+                    source_id=social_env["evidence_id"],
+                    verification_tier="verified",
+                    snapshot_json={
+                        "title": "Async Distributed Queue",
+                        "subtitle": "Project",
+                        "verification_tier": "verified",
+                        "source_kind": "github",
+                    },
+                ),
+            ]
+        )
+        await db.commit()
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://testserver"
+    ) as client:
+        resp = await client.get(f"/social/posts/{post_id}", headers=_headers(social_env["alice_token"]))
+        assert resp.status_code == 200
+        by_card_id = {card["id"]: card for card in resp.json()["evidence_items"]}
+
+        for dl_card_id in (card_dl_ev_id, card_dl_wallet_id, card_dl_skill_id, card_missing_dl_id):
+            card = by_card_id[str(dl_card_id)]
+            assert card["verification_tier"] == "unverified"
+            assert card["snapshot_json"]["verification_tier"] == "unverified"
+            assert "government-backed" not in str(card["snapshot_json"].get("subtitle") or "").lower()
+
+        legit_card = by_card_id[str(card_legit_id)]
+        assert legit_card["verification_tier"] == "verified"
+        assert legit_card["snapshot_json"]["verification_tier"] == "verified"
+
+    # Stored database rows must remain unmodified after read-time containment
+    async with session_factory() as db:
+        rows = (
+            await db.scalars(
+                select(SocialPostEvidence).where(SocialPostEvidence.post_id == post_id)
+            )
+        ).all()
+        assert all(row.verification_tier == "verified" for row in rows)
+        assert all(row.snapshot_json.get("verification_tier") == "verified" for row in rows)
+
+
+@pytest.mark.asyncio
+async def test_demo_digilocker_social_evidence_card_is_clearly_simulated(
+    social_env,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """In authorized demo mode, DigiLocker wallet card is explicitly unverified/simulated."""
+    base = get_settings()
+    monkeypatch.setattr(
+        digilocker_service,
+        "get_settings",
+        lambda: base.model_copy(update={"environment": "demo"}),
+    )
+
+    session_factory = social_env["session_factory"]
+    dl_account_id = uuid.uuid4()
+    async with session_factory() as db:
+        db.add(
+            StudentDigiLockerAccount(
+                id=dl_account_id,
+                student_id=social_env["alice_id"],
+                digilocker_id_hash="c" * 64,
+                is_linked=True,
+            )
+        )
+        await db.commit()
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://testserver"
+    ) as client:
+        ev_opts = await client.get(
+            "/social/evidence-options",
+            headers=_headers(social_env["alice_token"]),
+        )
+        assert ev_opts.status_code == 200
+        wallet_cards = [item for item in ev_opts.json() if item["source_id"] == str(dl_account_id)]
+        assert len(wallet_cards) == 1
+        assert wallet_cards[0]["verification_tier"] == "unverified"
+        assert "simulated" in wallet_cards[0]["title"].lower()
+        assert "not government-verified" in (wallet_cards[0]["subtitle"] or "").lower()
+
+
+@pytest.mark.asyncio
+async def test_author_verified_skills_count_excludes_metadata_only_simulated_evidence(
+    social_env,
+) -> None:
+    """Aggregate verified_skills_count applies the same provenance policy as individual cards."""
+    session_factory = social_env["session_factory"]
+    alice_id = social_env["alice_id"]
+    post_id = uuid.uuid4()
+    sim_ev_id = uuid.uuid4()
+    sim_meta_ev_id = uuid.uuid4()
+    sim_skill_a = uuid.uuid4()
+    sim_skill_b = uuid.uuid4()
+
+    async with session_factory() as db:
+        db.add_all(
+            [
+                Skill(id=sim_skill_a, canonical_name="MetaSimSkillA", category="AI", aliases=[]),
+                Skill(id=sim_skill_b, canonical_name="MetaSimSkillB", category="AI", aliases=[]),
+                Evidence(
+                    id=sim_ev_id,
+                    student_id=alice_id,
+                    evidence_type=EvidenceType.project,
+                    title="Metadata-only simulated project",
+                    description="No digilocker URL or type, only raw_metadata.simulated",
+                    external_url="https://example.com/demo",
+                    extraction_status=ExtractionStatus.extracted,
+                    raw_metadata={"simulated": True},
+                ),
+                Evidence(
+                    id=sim_meta_ev_id,
+                    student_id=alice_id,
+                    evidence_type=EvidenceType.certification,
+                    title="Metadata-only simulated cert",
+                    description="No digilocker URL or type, only verification_source",
+                    external_url="https://example.com/demo-cert",
+                    extraction_status=ExtractionStatus.extracted,
+                    raw_metadata={"verification_source": "simulated_demo"},
+                ),
+            ]
+        )
+        await db.flush()
+        db.add_all(
+            [
+                StudentSkill(
+                    student_id=alice_id,
+                    skill_id=sim_skill_a,
+                    source_evidence_id=sim_ev_id,
+                    extraction_confidence=0.9,
+                    verification_tier=VerificationTier.verified,
+                    evidence_span="simulated",
+                ),
+                StudentSkill(
+                    student_id=alice_id,
+                    skill_id=sim_skill_b,
+                    source_evidence_id=sim_meta_ev_id,
+                    extraction_confidence=0.9,
+                    verification_tier=VerificationTier.partially_verified,
+                    evidence_span="simulated_demo",
+                ),
+                SocialPost(
+                    id=post_id,
+                    author_id=alice_id,
+                    post_type="text",
+                    content="Check verified skill count consistency",
+                    visibility="public",
+                ),
+            ]
+        )
+        await db.commit()
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://testserver"
+    ) as client:
+        resp = await client.get(
+            f"/social/posts/{post_id}",
+            headers=_headers(social_env["alice_token"]),
+        )
+        assert resp.status_code == 200
+        # Alice has exactly 1 legitimate verified skill from social_env; both metadata-only
+        # simulated skills must be excluded from author.verified_skills_count.
+        assert resp.json()["author"]["verified_skills_count"] == 1

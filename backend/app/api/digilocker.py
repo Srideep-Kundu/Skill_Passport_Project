@@ -32,10 +32,13 @@ from app.models import (
     VerificationCheck,
 )
 from app.services.digilocker_service import (
+    DIGILOCKER_UNAVAILABLE_MESSAGE,
     DigiLockerDocument,
     DigiLockerImportPayload,
+    DigiLockerUnavailableError,
     generate_auth_params,
     get_available_academic_credentials,
+    is_simulated_digilocker_allowed,
     sanitize_pii,
 )
 from app.services.extraction_service import create_extraction_job, enqueue_extraction
@@ -69,6 +72,8 @@ class DigiLockerStatusResponse(BaseModel):
     masked_aadhaar: str | None = None
     available_documents_count: int = 0
     imported_credentials_count: int = 0
+    is_simulated: bool = False
+    provider_verified: bool = False
 
 
 def format_masked_aadhaar(raw: str | None) -> str | None:
@@ -87,6 +92,8 @@ class DigiLockerImportResponse(BaseModel):
     verification_tier: str
     signature_verified: bool
     message: str
+    is_simulated: bool = False
+    provider_verified: bool = False
 
 
 class AadhaarOtpGeneratePayload(BaseModel):
@@ -434,10 +441,20 @@ async def get_digilocker_auth_url(
     current_student: StudentDep,
     redirect_uri: Annotated[str, Query()] = "http://localhost:5173/dashboard?tab=evidence",
 ) -> DigiLockerAuthResponse:
-    """Generate DigiLocker OAuth 2.0 PKCE authentication link."""
+    """Generate simulated DigiLocker OAuth 2.0 authentication link in allowlisted environments."""
     del current_student
+    if not is_simulated_digilocker_allowed():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=DIGILOCKER_UNAVAILABLE_MESSAGE,
+        )
     try:
         params = generate_auth_params(redirect_uri)
+    except DigiLockerUnavailableError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=DIGILOCKER_UNAVAILABLE_MESSAGE,
+        ) from exc
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -452,35 +469,37 @@ async def handle_digilocker_callback(
     current_student: StudentDep,
     session: SessionDep,
 ) -> DigiLockerStatusResponse:
-    """Exchange authorization code and link student DigiLocker identity via Aadhaar or APAAR ID."""
-    id_hash = hashlib.sha256(f"DIGILOCKER-{current_student.id}-{payload.code[:8]}".encode()).hexdigest()
+    """Simulate DigiLocker identity linkage only in explicitly allowlisted demo/test environments.
 
-    raw_aadhaar = payload.aadhaar_number or payload.apaar_id
-    aadhaar_hash = None
-    masked = None
-    if raw_aadhaar:
-        clean = re.sub(r"\D", "", raw_aadhaar)
-        if clean and len(clean) == 12:
-            aadhaar_hash = hashlib.sha256(clean.encode()).hexdigest()
-            masked = format_masked_aadhaar(clean)
-        else:
-            aadhaar_hash = hashlib.sha256(raw_aadhaar.encode()).hexdigest()
-            masked = "XXXX-XXXX-APAAR"
+    Does not collect or persist genuine Aadhaar/APAAR identifiers and refuses to
+    overwrite an existing identity verification record.
+    """
+    if not is_simulated_digilocker_allowed():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=DIGILOCKER_UNAVAILABLE_MESSAGE,
+        )
+    del payload  # Never persist caller-supplied OAuth codes, Aadhaar, or APAAR numbers.
 
     stmt = select(StudentDigiLockerAccount).where(StudentDigiLockerAccount.student_id == current_student.id)
     account = (await session.execute(stmt)).scalar_one_or_none()
+    if account is not None and (account.apaar_id_hash is not None or account.is_linked):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Existing identity verification record cannot be overwritten by simulated DigiLocker linkage.",
+        )
 
+    id_hash = hashlib.sha256(f"SIMULATED-DIGILOCKER-{current_student.id}".encode()).hexdigest()
     now = datetime.now(UTC)
     if account:
         account.is_linked = True
         account.digilocker_id_hash = id_hash
-        account.apaar_id_hash = aadhaar_hash or account.apaar_id_hash
         account.last_sync_at = now
     else:
         account = StudentDigiLockerAccount(
             student_id=current_student.id,
             digilocker_id_hash=id_hash,
-            apaar_id_hash=aadhaar_hash,
+            apaar_id_hash=None,
             is_linked=True,
             linked_at=now,
             last_sync_at=now,
@@ -493,7 +512,13 @@ async def handle_digilocker_callback(
             action="digilocker_account_linked",
             entity_type="student_digilocker_account",
             entity_id=current_student.id,
-            details={"is_linked": True, "has_aadhaar": bool(aadhaar_hash), "masked": masked},
+            details={
+                "is_linked": True,
+                "has_aadhaar": False,
+                "masked": None,
+                "simulated": True,
+                "provider_verified": False,
+            },
         )
     )
     await session.commit()
@@ -503,9 +528,11 @@ async def handle_digilocker_callback(
         is_linked=True,
         linked_at=account.linked_at,
         last_sync_at=now,
-        masked_aadhaar=masked,
+        masked_aadhaar=None,
         available_documents_count=len(docs),
         imported_credentials_count=0,
+        is_simulated=True,
+        provider_verified=False,
     )
 
 
@@ -524,12 +551,15 @@ async def get_digilocker_status(
     )
     imported_count = (await session.execute(ev_stmt)).scalar() or 0
     docs = get_available_academic_credentials()
+    simulated_mode = is_simulated_digilocker_allowed()
 
     if not account or not account.is_linked:
         return DigiLockerStatusResponse(
             is_linked=False,
             available_documents_count=len(docs),
             imported_credentials_count=imported_count,
+            is_simulated=simulated_mode,
+            provider_verified=False,
         )
 
     masked = "XXXX-XXXX-****" if account.apaar_id_hash else None
@@ -540,6 +570,8 @@ async def get_digilocker_status(
         masked_aadhaar=masked,
         available_documents_count=len(docs),
         imported_credentials_count=imported_count,
+        is_simulated=simulated_mode,
+        provider_verified=False,
     )
 
 
@@ -547,7 +579,7 @@ async def get_digilocker_status(
 async def list_digilocker_documents(
     current_student: StudentDep,
 ) -> list[DigiLockerDocument]:
-    """List verifiable academic credentials and transcripts from DigiLocker."""
+    """List simulated academic credentials only in allowlisted demo/test environments."""
     del current_student
     return get_available_academic_credentials()
 
@@ -558,7 +590,12 @@ async def import_digilocker_credential(
     current_student: StudentDep,
     session: SessionDep,
 ) -> DigiLockerImportResponse:
-    """Import a cryptographically verified academic document, sanitize PII, and queue extraction."""
+    """Import a simulated academic document in allowlisted demo/test environments only."""
+    if not is_simulated_digilocker_allowed():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=DIGILOCKER_UNAVAILABLE_MESSAGE,
+        )
     docs = get_available_academic_credentials()
     target_doc = next((d for d in docs if d.doc_id == payload.doc_id), None)
     if not target_doc:
@@ -568,6 +605,13 @@ async def import_digilocker_credential(
         )
 
     clean_text = sanitize_pii(target_doc.sample_preview)
+    raw_metadata = {
+        **target_doc.metadata.model_dump(),
+        "signature_verified": False,
+        "simulated": True,
+        "provider_verified": False,
+        "verification_source": "simulated_demo",
+    }
 
     evidence = Evidence(
         student_id=current_student.id,
@@ -576,20 +620,22 @@ async def import_digilocker_credential(
         description=clean_text,
         external_url=target_doc.issuer_id,
         extraction_status=ExtractionStatus.pending_extraction,
-        raw_metadata=target_doc.metadata.model_dump(),
+        raw_metadata=raw_metadata,
     )
     session.add(evidence)
     await session.flush()
 
     check = VerificationCheck(
         evidence_id=evidence.id,
-        check_type="digilocker_cryptographic_signature",
-        result="passed",
+        check_type="digilocker_simulated_credential",
+        result="unverified",
         details={
             "issuer": target_doc.issuer_name,
             "cert_sha256": target_doc.metadata.cert_sha256,
-            "signature_verified": True,
-            "verification_tier": "verified",
+            "signature_verified": False,
+            "verification_tier": "unverified",
+            "simulated": True,
+            "provider_verified": False,
         },
     )
     session.add(check)
@@ -608,7 +654,9 @@ async def import_digilocker_credential(
             details={
                 "doc_id": target_doc.doc_id,
                 "issuer": target_doc.issuer_name,
-                "verification_tier": "verified",
+                "verification_tier": "unverified",
+                "simulated": True,
+                "provider_verified": False,
             },
         )
     )
@@ -618,9 +666,11 @@ async def import_digilocker_credential(
         evidence_id=evidence.id,
         title=evidence.title,
         status="pending_extraction",
-        verification_tier="verified",
-        signature_verified=True,
-        message="Document successfully imported with cryptographic verification (1.00x multiplier). Skill extraction queued.",
+        verification_tier="unverified",
+        signature_verified=False,
+        is_simulated=True,
+        provider_verified=False,
+        message="Simulated DigiLocker document imported for demonstration only (unverified; not cryptographically verified). Skill extraction queued.",
     )
 
 

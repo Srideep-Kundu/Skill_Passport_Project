@@ -4,6 +4,7 @@ import base64
 import re
 import uuid
 from collections import defaultdict
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlparse
@@ -71,6 +72,10 @@ from app.schemas.social import (
     SocialPostUpdate,
     SocialSkillExchangeOfferOut,
     SocialSkillExchangeRequestOut,
+)
+from app.services.digilocker_service import (
+    is_simulated_digilocker_allowed,
+    is_unproven_digilocker_evidence,
 )
 from app.services.social_media_service import serialize_media_attachment
 from app.services.social_network_service import get_network_overview
@@ -168,9 +173,10 @@ async def _author_summaries_map(
     students = (
         await session.scalars(select(Student).where(Student.id.in_(student_ids)))
     ).all()
-    verified_counts_rows = (
+    verified_skill_rows = (
         await session.execute(
-            select(StudentSkill.student_id, func.count(StudentSkill.id))
+            select(StudentSkill.student_id, Evidence)
+            .join(Evidence, Evidence.id == StudentSkill.source_evidence_id)
             .where(
                 and_(
                     StudentSkill.student_id.in_(student_ids),
@@ -179,10 +185,12 @@ async def _author_summaries_map(
                     ),
                 )
             )
-            .group_by(StudentSkill.student_id)
         )
     ).all()
-    verified_counts = {sid: int(cnt) for sid, cnt in verified_counts_rows}
+    verified_counts: dict[uuid.UUID, int] = defaultdict(int)
+    for sid, source_ev in verified_skill_rows:
+        if not is_unproven_digilocker_evidence(source_ev):
+            verified_counts[sid] += 1
     online_map = await realtime_hub.batch_online_status(list(student_ids))
     result: dict[uuid.UUID, SocialAuthorSummary] = {}
     for st in students:
@@ -219,19 +227,24 @@ async def list_selectable_verified_evidence(
     ).all()
     sk_rows = (
         await session.execute(
-            select(StudentSkill, Skill)
+            select(StudentSkill, Skill, Evidence)
             .join(Skill, Skill.id == StudentSkill.skill_id)
+            .outerjoin(Evidence, Evidence.id == StudentSkill.source_evidence_id)
             .where(StudentSkill.student_id == student_id)
             .limit(40)
         )
     ).all()
 
     tier_by_ev: dict[uuid.UUID, str] = {}
-    for st_sk, _ in sk_rows:
+    for st_sk, _, source_ev in sk_rows:
         tier_str = (
-            st_sk.verification_tier.value
-            if hasattr(st_sk.verification_tier, "value")
-            else str(st_sk.verification_tier)
+            "unverified"
+            if is_unproven_digilocker_evidence(source_ev)
+            else (
+                st_sk.verification_tier.value
+                if hasattr(st_sk.verification_tier, "value")
+                else str(st_sk.verification_tier)
+            )
         )
         prev = tier_by_ev.get(st_sk.source_evidence_id)
         if prev != "verified":
@@ -243,35 +256,53 @@ async def list_selectable_verified_evidence(
             if hasattr(ev.evidence_type, "value")
             else str(ev.evidence_type)
         )
+        is_digilocker_ev = is_unproven_digilocker_evidence(ev)
         kind = (
             "digilocker"
-            if ev_type_val == "digilocker_credential"
+            if is_digilocker_ev
             else ("github" if ev.external_url and "github.com" in ev.external_url.lower() else "evidence")
+        )
+        # Legacy and simulated DigiLocker records lack genuine provider cryptographic verification.
+        ev_tier = "unverified" if is_digilocker_ev else tier_by_ev.get(ev.id, "unverified")
+        ev_subtitle = (
+            "DigiLocker Credential (Unverified)"
+            if is_digilocker_ev
+            else ev_type_val.replace("_", " ").title()
         )
         items.append(
             SocialEvidenceSelectableOut(
                 source_kind=kind,
                 source_id=ev.id,
                 title=ev.title,
-                subtitle=ev_type_val.replace("_", " ").title(),
-                verification_tier=tier_by_ev.get(ev.id, "unverified"),
+                subtitle=ev_subtitle,
+                verification_tier=ev_tier,
                 external_url=ev.external_url,
                 verified_date=ev.submitted_at,
             )
         )
 
-    for st_sk, sk in sk_rows:
+    for st_sk, sk, source_ev in sk_rows:
+        is_digilocker_skill = is_unproven_digilocker_evidence(source_ev)
         tier_str = (
-            st_sk.verification_tier.value
-            if hasattr(st_sk.verification_tier, "value")
-            else str(st_sk.verification_tier)
+            "unverified"
+            if is_digilocker_skill
+            else (
+                st_sk.verification_tier.value
+                if hasattr(st_sk.verification_tier, "value")
+                else str(st_sk.verification_tier)
+            )
+        )
+        skill_subtitle = (
+            f"{sk.category} · Unverified DigiLocker Source"
+            if is_digilocker_skill
+            else sk.category
         )
         items.append(
             SocialEvidenceSelectableOut(
                 source_kind="skill",
                 source_id=st_sk.id,
                 title=f"Skill Passport: {sk.canonical_name}",
-                subtitle=sk.category,
+                subtitle=skill_subtitle,
                 verification_tier=tier_str,
                 verified_date=st_sk.created_at,
                 skill_name=sk.canonical_name,
@@ -385,14 +416,14 @@ async def list_selectable_verified_evidence(
             )
         )
     )
-    if dl is not None:
+    if dl is not None and is_simulated_digilocker_allowed():
         items.append(
             SocialEvidenceSelectableOut(
                 source_kind="digilocker",
                 source_id=dl.id,
-                title="DigiLocker Academic Credential Wallet Linked",
-                subtitle="Government-backed credential status (no private IDs exposed)",
-                verification_tier="verified",
+                title="DigiLocker Wallet Linked (Simulated Demo)",
+                subtitle="Simulated demonstration linkage (not government-verified)",
+                verification_tier="unverified",
                 verified_date=dl.linked_at,
             )
         )
@@ -583,6 +614,145 @@ async def _validate_and_snapshot_evidence(
     return created
 
 
+def _snapshot_claims_digilocker(snapshot: dict[str, Any], source_kind: str) -> bool:
+    if source_kind == "digilocker":
+        return True
+    if str(snapshot.get("source_kind") or "") == "digilocker":
+        return True
+    if str(snapshot.get("external_url") or "").startswith("in.gov.digilocker"):
+        return True
+    if snapshot.get("simulated") is True or snapshot.get("verification_source") == "simulated_demo":
+        return True
+    title = str(snapshot.get("title") or "").lower()
+    subtitle = str(snapshot.get("subtitle") or "").lower()
+    return "digilocker" in title or "digilocker" in subtitle
+
+
+async def _serialize_contained_evidence_cards(
+    session: AsyncSession,
+    ev_rows: Sequence[SocialPostEvidence],
+) -> dict[uuid.UUID, SocialEvidenceCardOut]:
+    """Read-time containment for historical DigiLocker SocialPostEvidence snapshots.
+
+    Never mutates persisted database rows. Unrelated evidence snapshots are returned unchanged.
+    """
+    if not ev_rows:
+        return {}
+
+    evidence_ids = {
+        ev.source_id
+        for ev in ev_rows
+        if ev.source_id is not None and ev.source_kind in ("digilocker", "evidence", "github")
+    }
+    skill_ids = {
+        ev.source_id
+        for ev in ev_rows
+        if ev.source_id is not None and ev.source_kind == "skill"
+    }
+
+    evidence_by_id: dict[uuid.UUID, Evidence] = {}
+    if evidence_ids:
+        found_evidence = (
+            await session.scalars(select(Evidence).where(Evidence.id.in_(evidence_ids)))
+        ).all()
+        evidence_by_id = {item.id: item for item in found_evidence}
+
+    skill_source_by_id: dict[uuid.UUID, Evidence | None] = {}
+    if skill_ids:
+        found_skills = (
+            await session.execute(
+                select(StudentSkill.id, Evidence)
+                .outerjoin(Evidence, Evidence.id == StudentSkill.source_evidence_id)
+                .where(StudentSkill.id.in_(skill_ids))
+            )
+        ).all()
+        skill_source_by_id = {sid: source_ev for sid, source_ev in found_skills}
+
+    dl_wallet_ids: set[uuid.UUID] = set()
+    missing_digilocker_ids = {
+        ev.source_id
+        for ev in ev_rows
+        if ev.source_id is not None
+        and ev.source_kind == "digilocker"
+        and ev.source_id not in evidence_by_id
+    }
+    if missing_digilocker_ids:
+        found_wallets = (
+            await session.scalars(
+                select(StudentDigiLockerAccount.id).where(
+                    StudentDigiLockerAccount.id.in_(missing_digilocker_ids)
+                )
+            )
+        ).all()
+        dl_wallet_ids = set(found_wallets)
+
+    cards: dict[uuid.UUID, SocialEvidenceCardOut] = {}
+    for ev in ev_rows:
+        snapshot = dict(ev.snapshot_json or {})
+        snapshot_is_dl = _snapshot_claims_digilocker(snapshot, ev.source_kind)
+        is_dl_evidence = (
+            ev.source_id is not None
+            and ev.source_id in evidence_by_id
+            and is_unproven_digilocker_evidence(evidence_by_id[ev.source_id])
+        )
+        is_dl_skill = (
+            ev.source_kind == "skill"
+            and ev.source_id is not None
+            and (
+                (
+                    ev.source_id in skill_source_by_id
+                    and is_unproven_digilocker_evidence(skill_source_by_id[ev.source_id])
+                )
+                or (ev.source_id not in skill_source_by_id and snapshot_is_dl)
+            )
+        )
+        is_dl_wallet = ev.source_id is not None and ev.source_id in dl_wallet_ids
+        should_contain = snapshot_is_dl or is_dl_evidence or is_dl_skill or is_dl_wallet
+
+        if not should_contain:
+            cards[ev.id] = SocialEvidenceCardOut(
+                id=ev.id,
+                source_kind=ev.source_kind,
+                source_id=ev.source_id,
+                verification_tier=ev.verification_tier,
+                snapshot_json=snapshot,
+            )
+            continue
+
+        snapshot["verification_tier"] = "unverified"
+        title = str(snapshot.get("title") or "")
+        subtitle = str(snapshot.get("subtitle") or "")
+        title_lower = title.lower()
+        subtitle_lower = subtitle.lower()
+
+        if is_dl_wallet or "wallet" in title_lower or "government" in subtitle_lower:
+            if "simulated" not in title_lower and "unverified" not in title_lower:
+                snapshot["title"] = (
+                    f"{title} (Unverified)" if title else "DigiLocker Wallet Linked (Unverified)"
+                )
+            snapshot["subtitle"] = "DigiLocker linkage (unverified; not government-verified)"
+        elif is_dl_skill:
+            if "government" in subtitle_lower or "unverified" not in subtitle_lower:
+                base_sub = subtitle.replace("Government-backed", "").strip(" ·-")
+                snapshot["subtitle"] = (
+                    f"{base_sub} · Unverified DigiLocker Source"
+                    if base_sub
+                    else "Unverified DigiLocker Source"
+                )
+        else:
+            snapshot["subtitle"] = "DigiLocker Credential (Unverified)"
+
+        cards[ev.id] = SocialEvidenceCardOut(
+            id=ev.id,
+            source_kind=ev.source_kind,
+            source_id=ev.source_id,
+            verification_tier="unverified",
+            snapshot_json=snapshot,
+        )
+
+    return cards
+
+
 async def _hydrate_posts(
     session: AsyncSession,
     viewer: Student,
@@ -626,6 +796,7 @@ async def _hydrate_posts(
     ev_by_post: dict[uuid.UUID, list[SocialPostEvidence]] = defaultdict(list)
     for ev in ev_rows:
         ev_by_post[ev.post_id].append(ev)
+    contained_ev_cards = await _serialize_contained_evidence_cards(session, ev_rows)
 
     reaction_rows = (
         await session.scalars(
@@ -904,13 +1075,7 @@ async def _hydrate_posts(
                 metadata_json=dict(post.metadata_json or {}),
                 media=[serialize_media_attachment(m) for m in media_by_post.get(post.id, [])],
                 evidence_items=[
-                    SocialEvidenceCardOut(
-                        id=ev.id,
-                        source_kind=ev.source_kind,
-                        source_id=ev.source_id,
-                        verification_tier=ev.verification_tier,
-                        snapshot_json=dict(ev.snapshot_json or {}),
-                    )
+                    contained_ev_cards[ev.id]
                     for ev in ev_by_post.get(post.id, [])
                 ],
                 poll_options=poll_options_by_post.get(post.id, []),
