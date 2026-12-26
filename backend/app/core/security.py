@@ -105,16 +105,12 @@ def verify_password_reset_token(token: str) -> tuple[UUID, str, str]:
         ) from error
 
 
-async def current_principal(
-    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
-    session: Annotated[AsyncSession, Depends(get_session)],
-) -> Student | Recruiter | Admin | Academician | Institution:
-    if credentials is None:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Authentication required")
+def decode_access_token(token: str) -> tuple[UUID, str]:
+    """Decode and validate an access JWT, enforcing purpose == 'access'."""
     settings = get_settings()
     try:
         payload = jwt.decode(
-            credentials.credentials,
+            token,
             settings.jwt_secret,
             algorithms=[settings.jwt_algorithm],
         )
@@ -128,6 +124,16 @@ async def current_principal(
         ) from error
     except (JWTError, KeyError, ValueError) as error:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid authentication token") from error
+    return subject, role
+
+
+async def current_principal(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> Student | Recruiter | Admin | Academician | Institution:
+    if credentials is None:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Authentication required")
+    subject, role = decode_access_token(credentials.credentials)
     principal: Student | Recruiter | Admin | Academician | Institution | None
     if role == "student":
         principal = (await session.scalars(select(Student).where(Student.id == subject))).first()

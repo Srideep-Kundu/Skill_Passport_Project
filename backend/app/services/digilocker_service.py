@@ -7,12 +7,15 @@ and strict Zero-PII sanitization ensuring zero demographic proxies enter matchin
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 import uuid
-from datetime import datetime, timezone
-from typing import Any, Final
+from typing import Final
+from urllib.parse import urlencode
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
+
+from app.core.config import get_settings
 
 
 class DigiLockerDocMetadata(BaseModel):
@@ -64,18 +67,30 @@ def sanitize_pii(raw_text: str) -> str:
 
 def generate_auth_params(redirect_uri: str, state: str | None = None) -> dict[str, str]:
     """Generate DigiLocker OAuth 2.0 authorization parameters with PKCE state."""
+    settings = get_settings()
+    client_id = (
+        settings.digilocker_client_id or os.getenv("DIGILOCKER_CLIENT_ID") or ""
+    ).strip()
+    if not client_id:
+        raise ValueError("DIGILOCKER_CLIENT_ID must be configured in environment settings.")
     auth_state = state or uuid.uuid4().hex
+    query = urlencode(
+        {
+            "response_type": "code",
+            "client_id": client_id,
+            "state": auth_state,
+            "redirect_uri": redirect_uri,
+        }
+    )
     return {
-        "auth_url": f"https://digilocker.meripehchan.gov.in/public/oauth2/1/authorize?response_type=code&client_id=LUMINA_INTEL_SIH&state={auth_state}&redirect_uri={redirect_uri}",
+        "auth_url": f"https://digilocker.meripehchan.gov.in/public/oauth2/1/authorize?{query}",
         "state": auth_state,
-        "client_id": "LUMINA_INTEL_SIH",
+        "client_id": client_id,
     }
 
 
 def get_available_academic_credentials() -> list[DigiLockerDocument]:
     """Return standard accredited academic credentials discoverable in DigiLocker."""
-    now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    
     return [
         DigiLockerDocument(
             doc_id="NPTEL-DL-2025-9921",

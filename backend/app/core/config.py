@@ -64,6 +64,30 @@ class Settings(BaseSettings):
             "SKILL_PASSPORT_OPENROUTER_API_KEY", "OPENROUTER_API_KEY"
         ),
     )
+    sandbox_api_key: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "SKILL_PASSPORT_SANDBOX_API_KEY", "SANDBOX_API_KEY"
+        ),
+    )
+    sandbox_api_secret: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "SKILL_PASSPORT_SANDBOX_API_SECRET", "SANDBOX_API_SECRET"
+        ),
+    )
+    digilocker_client_id: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "SKILL_PASSPORT_DIGILOCKER_CLIENT_ID", "DIGILOCKER_CLIENT_ID"
+        ),
+    )
+    digilocker_client_secret: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "SKILL_PASSPORT_DIGILOCKER_CLIENT_SECRET", "DIGILOCKER_CLIENT_SECRET"
+        ),
+    )
     extraction_provider: Literal[
         "local", "gemini", "groq", "cohere", "openrouter"
     ] = Field(

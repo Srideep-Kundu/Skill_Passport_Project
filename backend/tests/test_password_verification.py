@@ -104,8 +104,18 @@ def test_verify_password_rejects_malformed_hashes_without_fallback(
 @pytest.mark.asyncio
 async def test_login_rejects_fallback_passwords_across_all_roles(
     api_client: tuple[httpx.AsyncClient, async_sessionmaker[AsyncSession]],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from app.api import auth as auth_api
+    from app.core.config import get_settings
+
     client, factory = api_client
+    base_settings = get_settings()
+    monkeypatch.setattr(
+        auth_api,
+        "get_settings",
+        lambda: base_settings.model_copy(update={"login_rate_limit_per_minute": 100}),
+    )
     real_password = "SyntheticRolePassword!99"
     real_hash = hash_password(real_password)
 

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import uuid
 from typing import Annotated, Any
 
@@ -17,15 +18,15 @@ from fastapi import (
     status,
 )
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from jose import JWTError, jwt
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 from redis.asyncio import Redis
+from redis.exceptions import RedisError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.db import SessionLocal, get_session
-from app.core.security import require_role
+from app.core.security import decode_access_token, require_role
 from app.models.domain import Role, Student
 from app.schemas.social import (
     SocialApplicationDecisionRequest,
@@ -154,14 +155,9 @@ async def _authenticate_student_token(
 ) -> Student | None:
     if not token:
         return None
-    settings = get_settings()
     try:
-        payload = jwt.decode(
-            token, settings.jwt_secret, algorithms=[settings.jwt_algorithm]
-        )
-        subject = uuid.UUID(payload["sub"])
-        role = str(payload.get("role", "")).lower()
-    except (JWTError, KeyError, ValueError):
+        subject, role = decode_access_token(token)
+    except HTTPException:
         return None
     if role != Role.student.value:
         return None
@@ -172,12 +168,12 @@ async def _authenticate_student_token(
 async def fetch_social_feed(
     student: StudentDep,
     session: SessionDep,
-    filter: str = Query(default="for_you", max_length=32),
-    tag: str | None = Query(default=None, max_length=60),
-    search: str | None = Query(default=None, max_length=120),
-    author_id: uuid.UUID | None = Query(default=None),
-    cursor: str | None = Query(default=None, max_length=256),
-    limit: int = Query(default=20, ge=1, le=50),
+    filter: Annotated[str, Query(max_length=32)] = "for_you",
+    tag: Annotated[str | None, Query(max_length=60)] = None,
+    search: Annotated[str | None, Query(max_length=120)] = None,
+    author_id: Annotated[uuid.UUID | None, Query()] = None,
+    cursor: Annotated[str | None, Query(max_length=256)] = None,
+    limit: Annotated[int, Query(ge=1, le=50)] = 20,
 ) -> SocialFeedPageOut:
     return await get_feed(
         session,
@@ -487,7 +483,7 @@ async def decide_skill_exchange(
 async def upload_media_file(
     student: StudentDep,
     session: SessionDep,
-    file: UploadFile = File(...),
+    file: Annotated[UploadFile, File(...)],
 ) -> SocialMediaAttachmentOut:
     settings = get_settings()
     await enforce_rate_limit(
@@ -502,8 +498,8 @@ async def upload_media_file(
 async def download_media_file(
     media_id: uuid.UUID,
     session: SessionDep,
-    credentials: HTTPAuthorizationCredentials | None = Depends(_optional_bearer),
-    token: str | None = Query(default=None),
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_optional_bearer)] = None,
+    token: Annotated[str | None, Query()] = None,
 ):
     raw_token = credentials.credentials if credentials else token
     student = await _authenticate_student_token(session, raw_token)
@@ -516,7 +512,7 @@ async def download_media_file(
 async def fetch_network_overview(
     student: StudentDep,
     session: SessionDep,
-    q: str | None = Query(default=None, max_length=120),
+    q: Annotated[str | None, Query(max_length=120)] = None,
 ) -> SocialNetworkOverviewOut:
     return await get_network_overview(session, student, query=q)
 
@@ -738,7 +734,7 @@ async def read_conversation(
     conversation_id: uuid.UUID,
     student: StudentDep,
     session: SessionDep,
-    message_id: uuid.UUID | None = Query(default=None),
+    message_id: Annotated[uuid.UUID | None, Query()] = None,
 ) -> dict[str, bool]:
     await mark_conversation_read(session, student, conversation_id, message_id)
     await session.commit()
@@ -779,7 +775,7 @@ async def patch_conversation_settings(
 async def fetch_notifications(
     student: StudentDep,
     session: SessionDep,
-    limit: int = Query(default=40, ge=1, le=100),
+    limit: Annotated[int, Query(ge=1, le=100)] = 40,
 ) -> SocialNotificationsListOut:
     return await list_notifications(session, student.id, limit=limit)
 
@@ -804,8 +800,9 @@ async def read_all_notifications(
 
 @router.websocket("/ws")
 async def social_websocket(
-    websocket: WebSocket, token: str | None = Query(default=None)
+    websocket: WebSocket, token: Annotated[str | None, Query()] = None
 ) -> None:
+    logger = logging.getLogger(__name__)
     await websocket.accept()
     student_id: uuid.UUID | None = None
 
@@ -816,7 +813,7 @@ async def social_websocket(
                 init_msg = json.loads(raw_init)
                 if isinstance(init_msg, dict) and init_msg.get("type") == "auth":
                     token = init_msg.get("token")
-            except Exception:
+            except (WebSocketDisconnect, ValueError, TypeError, TimeoutError, RuntimeError):
                 await websocket.close(code=4401)
                 return
         student = await _authenticate_student_token(session, token)
@@ -834,11 +831,12 @@ async def social_websocket(
     redis_task: asyncio.Task[None] | None = None
     stop_redis = asyncio.Event()
     settings = get_settings()
-    if settings.redis_url:
+    redis_url = settings.redis_url
+    if redis_url:
 
         async def _listen_redis() -> None:
             try:
-                client = Redis.from_url(settings.redis_url, socket_connect_timeout=1.0)
+                client = Redis.from_url(redis_url, socket_connect_timeout=1.0)
                 pubsub = client.pubsub()
                 await pubsub.subscribe(f"skill-passport:social:events:{student_id}")
                 try:
@@ -866,19 +864,20 @@ async def social_websocket(
                             ),
                             timeout=0.25,
                         )
-                    except Exception:
-                        pass
+                    except (RedisError, OSError, TimeoutError) as exc:
+                        logger.debug("social_ws_pubsub_unsubscribe_failed", extra={"error": str(exc)})
                     try:
                         await asyncio.wait_for(pubsub.aclose(), timeout=0.25)
-                    except Exception:
-                        pass
+                    except (RedisError, OSError, TimeoutError) as exc:
+                        logger.debug("social_ws_pubsub_close_failed", extra={"error": str(exc)})
                     try:
                         await asyncio.wait_for(client.aclose(), timeout=0.25)
-                    except Exception:
-                        pass
+                    except (RedisError, OSError, TimeoutError) as exc:
+                        logger.debug("social_ws_redis_close_failed", extra={"error": str(exc)})
             except asyncio.CancelledError:
                 return
-            except Exception:
+            except (RedisError, OSError, WebSocketDisconnect, ValueError, RuntimeError) as exc:
+                logger.debug("social_ws_redis_listener_stopped", extra={"error": str(exc)})
                 return
 
         redis_task = asyncio.create_task(_listen_redis())
@@ -953,7 +952,8 @@ async def social_websocket(
                             }
                         )
                     )
-                except Exception:
+                except (ValidationError, ValueError, TypeError, RuntimeError) as exc:
+                    logger.debug("social_ws_payload_invalid", extra={"error": str(exc)})
                     await websocket.send_text(
                         json.dumps(
                             {
@@ -973,6 +973,6 @@ async def social_websocket(
                 await asyncio.wait_for(
                     asyncio.gather(redis_task, return_exceptions=True), timeout=0.5
                 )
-            except Exception:
-                pass
+            except (TimeoutError, RuntimeError) as exc:
+                logger.debug("social_ws_redis_cleanup_timeout", extra={"error": str(exc)})
         await realtime_hub.unregister(student_id, websocket)
