@@ -12,7 +12,7 @@ permissions:
 jobs:
   backend:
     name: Backend tests, lint, and type checks
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     services:
       postgres:
         image: pgvector/pgvector:pg16
@@ -68,17 +68,19 @@ jobs:
           . ../.venv/bin/activate
           python -m pytest
       - name: Lint backend
+        working-directory: backend
         run: |
-          . .venv/bin/activate
-          python -m ruff check backend
+          . ../.venv/bin/activate
+          python -m ruff check .
       - name: Type-check backend
+        working-directory: backend
         run: |
-          . .venv/bin/activate
-          python -m mypy backend/app
+          . ../.venv/bin/activate
+          python -m mypy app
 
   frontend:
     name: Frontend tests, lint, type checks, and build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -112,7 +114,7 @@ jobs:
 
   compose:
     name: Compose configuration validation
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - name: Validate Docker Compose
