@@ -85,7 +85,23 @@ async def test_external_job_api_filters_provenance_and_role_boundaries(
     async def fake_sync(*_args: object, **_kwargs: object) -> ExternalJobSyncResult:
         return ExternalJobSyncResult("greenhouse", "acme", 1, 2, 3, 3, datetime(2026, 1, 1, tzinfo=UTC))
 
+    from app.core.config import get_settings
+
+    base_settings = get_settings()
     monkeypatch.setattr(external_jobs_api, "sync_external_jobs", fake_sync)
+    monkeypatch.setattr(
+        external_jobs_api,
+        "get_settings",
+        lambda: base_settings.model_copy(
+            update={
+                "environment": "test",
+                "yc_source_keys": ["yc_startups"],
+                "greenhouse_board_tokens": [],
+                "lever_site_tokens": [],
+                "ashby_job_board_names": [],
+            }
+        ),
+    )
     synced = await client.post("/external-jobs/sync", headers={"Authorization": f"Bearer {admin_token}"}, json={"provider": "greenhouse", "source_key": "acme"})
     assert synced.status_code == 200 and synced.json()["marked_inactive"] == 3
 

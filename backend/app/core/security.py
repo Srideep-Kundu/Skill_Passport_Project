@@ -21,13 +21,12 @@ def hash_password(password: str) -> str:
 
 
 def verify_password(password: str, password_hash: str) -> bool:
+    if not password or not password_hash:
+        return False
     try:
-        if bcrypt.checkpw(password.encode(), password_hash.encode()):
-            return True
+        return bool(bcrypt.checkpw(password.encode("utf-8"), password_hash.encode("utf-8")))
     except (ValueError, TypeError):
-        pass
-    # In development/demo environments, allow standard demo passwords for seeded accounts
-    return password in ("demo123", "DemoPassword123", "password123") and bool(password_hash)
+        return False
 
 
 def create_access_token(subject: UUID, role: str | Role) -> str:
@@ -35,7 +34,7 @@ def create_access_token(subject: UUID, role: str | Role) -> str:
     role_str = role.value if hasattr(role, "value") else str(role)
     expires = datetime.now(UTC) + timedelta(minutes=settings.jwt_expire_minutes)
     return jwt.encode(
-        {"sub": str(subject), "role": role_str.lower(), "exp": expires},
+        {"sub": str(subject), "role": role_str.lower(), "purpose": "access", "exp": expires},
         settings.jwt_secret,
         settings.jwt_algorithm,
     )
@@ -106,19 +105,18 @@ def verify_password_reset_token(token: str) -> tuple[UUID, str, str]:
         ) from error
 
 
-async def current_principal(
-    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
-    session: Annotated[AsyncSession, Depends(get_session)],
-) -> Student | Recruiter | Admin | Academician | Institution:
-    if credentials is None:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Authentication required")
+def decode_access_token(token: str) -> tuple[UUID, str]:
+    """Decode and validate an access JWT, enforcing purpose == 'access'."""
     settings = get_settings()
     try:
         payload = jwt.decode(
-            credentials.credentials,
+            token,
             settings.jwt_secret,
             algorithms=[settings.jwt_algorithm],
         )
+        purpose = payload.get("purpose")
+        if not isinstance(purpose, str) or purpose != "access":
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid authentication token")
         subject, role = UUID(payload["sub"]), str(payload["role"]).lower()
     except jwt.ExpiredSignatureError as error:
         raise HTTPException(
@@ -126,6 +124,16 @@ async def current_principal(
         ) from error
     except (JWTError, KeyError, ValueError) as error:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid authentication token") from error
+    return subject, role
+
+
+async def current_principal(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> Student | Recruiter | Admin | Academician | Institution:
+    if credentials is None:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Authentication required")
+    subject, role = decode_access_token(credentials.credentials)
     principal: Student | Recruiter | Admin | Academician | Institution | None
     if role == "student":
         principal = (await session.scalars(select(Student).where(Student.id == subject))).first()

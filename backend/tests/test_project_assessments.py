@@ -10,7 +10,11 @@ from app.api import auth as auth_api
 from app.core.db import Base, create_matching_view, get_session
 from app.core.security import create_access_token, hash_password
 from app.main import app
-from app.models import ProjectAssessment, ProjectAssessmentStatus, Recruiter, Role, Student
+from app.models import (
+    Recruiter,
+    Role,
+    Student,
+)
 from app.services.project_assessment_service import (
     AssessmentEngine,
     GitHubRepositoryProvider,

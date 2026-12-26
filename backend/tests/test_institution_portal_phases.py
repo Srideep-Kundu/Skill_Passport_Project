@@ -7,7 +7,20 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from app.core.db import Base, create_matching_view, get_session
 from app.core.security import create_access_token
 from app.main import app
-from app.models import Academician, Institution, Role, Student
+from app.models import (
+    Academician,
+    Evidence,
+    EvidenceType,
+    Institution,
+    Internship,
+    InternshipRequirement,
+    Recruiter,
+    Role,
+    Skill,
+    Student,
+    StudentSkill,
+    VerificationTier,
+)
 
 
 @pytest_asyncio.fixture
@@ -44,19 +57,71 @@ async def test_institution_phase1_endpoints(
             state="Karnataka",
             departments=["Computer Science & Engineering", "Information Technology"],
         )
+        session.add(inst)
+        await session.flush()
         in_scope_student = Student(
             email="student@nit.example",
             password_hash="hashed",
             full_name="Scoped Student",
             university="  NATIONAL INSTITUTE OF TECHNOLOGY ",
+            department="Computer Science & Engineering",
+            institution_id=inst.id,
         )
         out_of_scope_student = Student(
             email="student@other.example",
             password_hash="hashed",
             full_name="Other Student",
             university="Other University",
+            department="Computer Science & Engineering",
         )
-        session.add_all([inst, in_scope_student, out_of_scope_student])
+        skill = Skill(canonical_name="Python", category="Backend Engineering", aliases=[])
+        rec = Recruiter(email="rec@nit.example", password_hash="hashed", company_name="Verified Partner")
+        session.add_all([in_scope_student, out_of_scope_student, skill, rec])
+        await session.flush()
+        ev = Evidence(
+            student_id=in_scope_student.id,
+            evidence_type=EvidenceType.project,
+            title="Python Backend",
+            description="Built FastAPI API",
+        )
+        other_ev = Evidence(
+            student_id=out_of_scope_student.id,
+            evidence_type=EvidenceType.project,
+            title="Other Student Project",
+            description="Built something else",
+        )
+        internship = Internship(
+            recruiter_id=rec.id,
+            title="Backend Intern",
+            description="Requires Python and Kubernetes",
+        )
+        missing_skill = Skill(canonical_name="Kubernetes", category="DevOps", aliases=[])
+        session.add_all([ev, other_ev, internship, missing_skill])
+        await session.flush()
+        session.add_all([
+            StudentSkill(
+                student_id=in_scope_student.id,
+                skill_id=skill.id,
+                source_evidence_id=ev.id,
+                extraction_confidence=0.9,
+                verification_tier=VerificationTier.verified,
+                evidence_span="Python",
+            ),
+            StudentSkill(
+                student_id=out_of_scope_student.id,
+                skill_id=missing_skill.id,
+                source_evidence_id=other_ev.id,
+                extraction_confidence=0.9,
+                verification_tier=VerificationTier.verified,
+                evidence_span="Kubernetes",
+            ),
+            InternshipRequirement(
+                internship_id=internship.id,
+                skill_id=missing_skill.id,
+                weight=1.0,
+                is_required=True,
+            ),
+        ])
         await session.commit()
         await session.refresh(inst)
         inst_id = inst.id
@@ -70,35 +135,38 @@ async def test_institution_phase1_endpoints(
     data = res.json()
     assert data["institution_name"] == "National Institute of Technology"
     assert data["total_students"] == 1
+    assert data["total_verified_skills"] == 1
     assert len(data["department_metrics"]) == 1
 
-    # 2. Department Drill-Down
+    # 2. Department Drill-Down (only verified data & persisted actions)
     dept_res = await client.get("/institution/departments/Computer Science & Engineering", headers=headers)
     assert dept_res.status_code == 200, dept_res.text
     dept_data = dept_res.json()
     assert dept_data["department"] == "Computer Science & Engineering"
-    assert dept_data["total_students"] > 0
-    assert len(dept_data["top_verified_skills"]) > 0
-    assert len(dept_data["recommended_actions"]) > 0
+    assert dept_data["total_students"] == 1
+    assert len(dept_data["top_verified_skills"]) == 1
+    assert dept_data["top_verified_skills"][0]["skill"] == "Python"
+    assert dept_data["recommended_actions"] == []
 
-    # 3. Student Cohort Monitoring
+    # 3. Student Cohort Monitoring (strictly scoped)
     cohort_res = await client.get("/institution/cohorts", headers=headers)
     assert cohort_res.status_code == 200, cohort_res.text
     cohort_data = cohort_res.json()
-    assert cohort_data["total_cohorts"] > 0
-    assert len(cohort_data["cohorts"]) > 0
+    assert cohort_data["total_cohorts"] == 1
+    assert cohort_data["total_students_monitored"] == 1
 
     # Test Cohort Filter
     filtered_cohort = await client.get("/institution/cohorts?department=CSE", headers=headers)
     assert filtered_cohort.status_code == 200
-    assert len(filtered_cohort.json()["cohorts"]) > 0
+    assert len(filtered_cohort.json()["cohorts"]) == 1
 
-    # 4. Skill Gap Intervention Recommendations
+    # 4. Skill Gap Intervention Recommendations (derived strictly from DB demand vs scoped supply)
     recs_res = await client.get("/institution/interventions/recommendations", headers=headers)
     assert recs_res.status_code == 200, recs_res.text
     recs = recs_res.json()
-    assert len(recs) >= 2
-    assert "recommended_courses" in recs[0]
+    assert len(recs) == 1
+    assert recs[0]["skill"] == "Kubernetes"
+    assert recs[0]["affected_student_count"] == 1
 
     # 5. Intervention Plans CRUD
     plan_payload = {
@@ -130,26 +198,26 @@ async def test_institution_phase1_endpoints(
     assert patch_res.status_code == 200
     assert patch_res.json()["status"] == "in_progress"
 
-    # 6. Internship Monitoring
+    # 6. Internship Monitoring (reflects persisted state)
     intern_res = await client.get("/institution/internships/monitoring", headers=headers)
     assert intern_res.status_code == 200, intern_res.text
     intern_data = intern_res.json()
-    assert intern_data["eligible_students"] > 0
-    assert len(intern_data["by_department"]) > 0
+    assert intern_data["eligible_students"] == 1
+    assert len(intern_data["by_department"]) == 1
 
-    # 7. Placement Monitoring
+    # 7. Placement Monitoring (reflects persisted state, empty company offers when none)
     place_res = await client.get("/institution/placements/monitoring", headers=headers)
     assert place_res.status_code == 200, place_res.text
     place_data = place_res.json()
-    assert place_data["eligible_students"] > 0
-    assert len(place_data["by_company"]) > 0
+    assert place_data["eligible_students"] == 1
+    assert place_data["by_company"] == []
 
-    # 8. Faculty Engagement
+    # 8. Faculty Engagement (zero when no faculty exist for institution)
     fac_res = await client.get("/institution/faculty-engagement", headers=headers)
     assert fac_res.status_code == 200, fac_res.text
     fac_data = fac_res.json()
-    assert fac_data["total_participating_faculty"] > 0
-    assert len(fac_data["by_department"]) > 0
+    assert fac_data["total_participating_faculty"] == 0
+    assert fac_data["by_department"] == []
 
     # Delete intervention plan
     del_res = await client.delete(f"/institution/interventions/{plan_id}", headers=headers)
@@ -179,40 +247,34 @@ async def test_institution_phase2_endpoints(
     inst_token = create_access_token(inst_id, Role.institution)
     headers = {"Authorization": f"Bearer {inst_token}"}
 
-    # 1. Curriculum Recommendations
+    # When underlying data is absent, endpoints return real empty states (never fabricated metrics)
     cur_res = await client.get("/institution/curriculum-recommendations", headers=headers)
     assert cur_res.status_code == 200, cur_res.text
-    cur_data = cur_res.json()
-    assert len(cur_data) >= 2
-    assert "recommended_modules" in cur_data[0]
+    assert cur_res.json() == []
 
-    # 2. Industry Partnerships
     part_res = await client.get("/institution/partnerships", headers=headers)
     assert part_res.status_code == 200, part_res.text
-    part_data = part_res.json()
-    assert part_data["total_partners"] > 0
-    assert len(part_data["partners"]) > 0
+    assert part_res.json()["total_partners"] == 0
+    assert part_res.json()["partners"] == []
 
-    # Partner Detail
-    p_detail_res = await client.get("/institution/partnerships/Hyperscale Cloud Labs", headers=headers)
+    p_detail_res = await client.get("/institution/partnerships/Unrecorded Partner", headers=headers)
     assert p_detail_res.status_code == 200, p_detail_res.text
-    assert p_detail_res.json()["partner_name"] == "Hyperscale Cloud Labs"
+    assert p_detail_res.json()["partner_name"] == "Unrecorded Partner"
+    assert p_detail_res.json()["student_engagements"] == []
 
-    # 3. Learning Effectiveness
     learn_res = await client.get("/institution/learning-effectiveness", headers=headers)
     assert learn_res.status_code == 200, learn_res.text
-    learn_data = learn_res.json()
-    assert learn_data["total_enrolled"] > 0
-    assert len(learn_data["courses"]) > 0
+    assert learn_res.json()["total_enrolled"] == 0
+    assert learn_res.json()["courses"] == []
 
-    # 4. At-Risk Cohort Detection
     risk_res = await client.get("/institution/at-risk-cohorts", headers=headers)
     assert risk_res.status_code == 200, risk_res.text
-    risk_data = risk_res.json()
-    assert risk_data["total_at_risk_students"] > 0
-    assert len(risk_data["risk_groups"]) > 0
+    assert risk_res.json()["total_at_risk_students"] == 0
+    assert risk_res.json()["risk_groups"] == []
 
-    # 5. Action Plans CRUD
+    # Action Plans CRUD (does not auto-seed on GET)
+    assert (await client.get("/institution/action-plans", headers=headers)).json() == []
+
     action_payload = {
         "title": "Semester 6 API Security Lab Mandatory Integration",
         "action_type": "curriculum",
@@ -227,39 +289,31 @@ async def test_institution_phase2_endpoints(
     assert create_act_res.status_code == 201, create_act_res.text
     action_id = create_act_res.json()["id"]
 
-    # List action plans
     act_list_res = await client.get("/institution/action-plans", headers=headers)
     assert act_list_res.status_code == 200
     assert any(a["id"] == action_id for a in act_list_res.json())
 
-    # Patch action plan
     patch_act_res = await client.patch(f"/institution/action-plans/{action_id}", json={"status": "in_progress"}, headers=headers)
     assert patch_act_res.status_code == 200
     assert patch_act_res.json()["status"] == "in_progress"
 
-    # 6. Actionable Alerts
     alert_res = await client.get("/institution/alerts", headers=headers)
     assert alert_res.status_code == 200, alert_res.text
-    alerts = alert_res.json()["alerts"]
-    assert len(alerts) >= 3
+    assert alert_res.json()["alerts"] == []
 
-    # 7. Collaboration Relationships View
     rel_res = await client.get("/institution/relationships", headers=headers)
     assert rel_res.status_code == 200, rel_res.text
-    rel_data = rel_res.json()
-    assert rel_data["total_collaborations"] > 0
-    assert len(rel_data["relationships"]) > 0
+    assert rel_res.json()["total_collaborations"] == 0
+    assert rel_res.json()["relationships"] == []
 
-    # 8. Reports Generation
     rep_types = ["skill_gap", "department_readiness", "internship", "placement", "faculty_engagement", "learning_adoption", "industry_partnerships"]
     for rtype in rep_types:
         rep_res = await client.get(f"/institution/reports/{rtype}", headers=headers)
         assert rep_res.status_code == 200, f"Failed on report {rtype}: {rep_res.text}"
         rep_data = rep_res.json()
         assert len(rep_data["columns"]) > 0
-        assert len(rep_data["rows"]) > 0
+        assert rep_data["rows"] == []
 
-    # Delete action plan
     del_act_res = await client.delete(f"/institution/action-plans/{action_id}", headers=headers)
     assert del_act_res.status_code == 200
 

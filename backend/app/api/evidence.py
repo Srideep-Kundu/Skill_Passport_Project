@@ -1,10 +1,9 @@
 from collections.abc import Sequence
-from typing import Annotated, Literal, cast
+from typing import Annotated, Any, Literal, cast
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import delete, func, select
-from sqlalchemy.engine import Row
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -165,10 +164,21 @@ async def delete_evidence(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-def _evidence_detail(evidence: Evidence, rows: Sequence[Row[tuple[StudentSkill, Skill]]], job: ExtractionJob | None) -> EvidenceDetail:
+def _evidence_detail(evidence: Evidence, rows: Sequence[Any], job: ExtractionJob | None) -> EvidenceDetail:
     return EvidenceDetail(
         **EvidenceResponse.model_validate(evidence).model_dump(),
-        extracted_skills=[ExtractedSkillResponse(id=item.id, skill_id=item.skill_id, canonical_name=skill.canonical_name, extraction_confidence=float(item.extraction_confidence), verification_tier=item.verification_tier.value, source_evidence_id=item.source_evidence_id, evidence_span=item.evidence_span) for item, skill in rows],
+        extracted_skills=[
+            ExtractedSkillResponse(
+                id=item.id,
+                skill_id=item.skill_id,
+                canonical_name=skill.canonical_name,
+                extraction_confidence=float(item.extraction_confidence),
+                verification_tier=item.verification_tier.value,
+                source_evidence_id=item.source_evidence_id,
+                evidence_span=item.evidence_span,
+            )
+            for item, skill in rows
+        ],
         extraction_job=ExtractionJobResponse(status=job.status.value, attempt_count=job.attempt_count, max_attempts=job.max_attempts, next_retry_at=job.next_retry_at, user_message=job.user_message, provider=job.provider) if job else None,
     )
 

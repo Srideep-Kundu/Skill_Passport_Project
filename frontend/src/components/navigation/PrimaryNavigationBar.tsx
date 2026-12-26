@@ -1,0 +1,70 @@
+import type { ReactNode } from "react";
+
+export interface PrimaryNavItem {
+  id: string;
+  label: string;
+  icon?: ReactNode;
+}
+
+interface PrimaryNavigationBarProps {
+  items: readonly PrimaryNavItem[];
+  activeId: string | null;
+  onSelect: (id: string) => void;
+  isDarkMode: boolean;
+  ariaLabel?: string;
+  className?: string;
+}
+
+export function PrimaryNavigationBar({
+  items,
+  activeId,
+  onSelect,
+  isDarkMode,
+  ariaLabel = "Primary navigation",
+  className = "",
+}: PrimaryNavigationBarProps) {
+  return (
+    <nav
+      aria-label={ariaLabel}
+      className={`flex items-center justify-center gap-1 lg:gap-2 overflow-x-auto no-scrollbar ${className}`}
+    >
+      {items.map((item) => {
+        const isActive = activeId === item.id;
+        return (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => onSelect(item.id)}
+            aria-current={isActive ? "page" : undefined}
+            className={`inline-flex shrink-0 items-center gap-2 rounded-lg px-3.5 py-1.5 text-[13.5px] font-medium whitespace-nowrap transition-colors duration-150 cursor-pointer ${
+              isActive
+                ? isDarkMode
+                  ? "nav-tab-active bg-[#000000] border border-[#63331C] text-[#E8E6E3] font-semibold"
+                  : "nav-tab-active bg-[#2B1A14] text-[#FFFFFF] font-semibold"
+                : isDarkMode
+                ? "border border-transparent text-[#C8C4C0] hover:bg-black/25 hover:text-[#E8E6E3]"
+                : "border border-transparent text-[#2B1A14] hover:bg-[#2B1A14]/10"
+            }`}
+          >
+            {item.icon && (
+              <span
+                className={`shrink-0 ${
+                  isActive
+                    ? isDarkMode
+                      ? "text-[#E8E6E3]"
+                      : "text-[#FFFFFF]"
+                    : isDarkMode
+                    ? "text-[#A6A6A6]"
+                    : "text-[#2B1A14]"
+                }`}
+              >
+                {item.icon}
+              </span>
+            )}
+            <span>{item.label}</span>
+          </button>
+        );
+      })}
+    </nav>
+  );
+}

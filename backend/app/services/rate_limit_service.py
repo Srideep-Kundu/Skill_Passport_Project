@@ -24,23 +24,28 @@ async def enforce_rate_limit(category: str, subject: str, limit: int) -> None:
 
     window = int(time.time() // 60)
     key = f"skill-passport:rate-limit:{category}:{_safe_subject(subject)}:{window}"
+    client: Redis | None = None
     try:
         client = Redis.from_url(settings.redis_url, socket_connect_timeout=1.0)
-        try:
-            pipeline = client.pipeline(transaction=True)
-            pipeline.incr(key)
-            pipeline.expire(key, 60, nx=True)
-            result = await pipeline.execute()
-            attempts = int(result[0])
-        finally:
-            await client.aclose()
-
-        if attempts > limit:
-            raise HTTPException(
-                status.HTTP_429_TOO_MANY_REQUESTS,
-                "Too many requests. Please try again shortly.",
-                headers={"Retry-After": "60"},
-            )
-    except Exception:
-        # Fall back gracefully so the live API remains 100% available
+        pipeline = client.pipeline(transaction=True)
+        pipeline.incr(key)
+        pipeline.expire(key, 60, nx=True)
+        result = await pipeline.execute()
+        attempts = int(result[0])
+    except (RedisError, OSError):
+        # Fall back gracefully when Redis is unavailable (policy reviewed under LSA-004B)
         return
+    finally:
+        if client is not None:
+            try:
+                await client.aclose()
+            except (RedisError, OSError):
+                # Do not mask an active exception or turn a computed 429 into an allow
+                pass
+
+    if attempts > limit:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "Too many requests. Please try again shortly.",
+            headers={"Retry-After": "60"},
+        )

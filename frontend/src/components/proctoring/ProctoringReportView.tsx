@@ -16,7 +16,7 @@ import {
   ZoomIn,
   Eye,
 } from "lucide-react";
-import type { ProctoringReport } from "../../api/types";
+import type { ProctoringReport, ProctoringSnapshotItem, ProctoringViolationEvent } from "../../api/types";
 
 interface ProctoringReportViewProps {
   report?: ProctoringReport | null;
@@ -31,33 +31,35 @@ export function ProctoringReportView({
 }: ProctoringReportViewProps) {
   const [selectedPhotoIdx, setSelectedPhotoIdx] = useState<number | null>(null);
 
-  const snapshots = report?.snapshots || [];
-  const events = report?.violations || report?.events || [];
+  const snapshots: ProctoringSnapshotItem[] = report?.snapshots || [];
+  const events: ProctoringViolationEvent[] = report?.violations || report?.events || [];
   const tabSwitches = report?.tab_switches_count ?? report?.tab_switch_count ?? 0;
   const fullscreenExits = report?.fullscreen_exits_count ?? report?.fullscreen_exit_count ?? 0;
   const windowBlurs = report?.window_blurs_count ?? report?.window_blur_count ?? 0;
-  const faceViolations = report?.face_violations_count ?? report?.multiple_faces_detected_count ?? (report as any)?.face_absence_count ?? 0;
-  const gazeViolations = (report as any)?.gaze_violations_count ?? (events.filter((e: any) => {
-    const t = (e.event_type || e.type || "").toUpperCase();
+  const faceViolations = report?.face_violations_count ?? report?.multiple_faces_detected_count ?? report?.face_absence_count ?? 0;
+  const gazeViolations = report?.gaze_violations_count ?? (events.filter((e) => {
+    const t = String(e.event_type || e.type || "").toUpperCase();
     return t === "LOOKING_AWAY" || t === "PROLONGED_LOOK_AWAY" || t === "GAZE_DEVIATION" || t === "PROLONGED_EYE_CLOSURE";
   }).length);
   const audioViolations = report?.audio_violations_count ?? report?.audio_spikes_count ?? 0;
-  const pasteAttempts = report?.paste_attempts_count ?? (report as any)?.instant_paste_events ?? 0;
-  const shortcutsBlocked = (report as any)?.suspicious_shortcut_attempts ?? (report as any)?.suspicious_shortcuts_count ?? 0;
+  const pasteAttempts = report?.paste_attempts_count ?? report?.instant_paste_events ?? 0;
+  const shortcutsBlocked = report?.suspicious_shortcut_attempts ?? report?.suspicious_shortcuts_count ?? 0;
   const devtoolsSuspected = report?.devtools_suspected_count ?? 0;
 
-  const lookingAwayEvents = events.filter((e: any) => {
-    const t = (e.event_type || e.type || "").toUpperCase();
+  const lookingAwayEvents = events.filter((e) => {
+    const t = String(e.event_type || e.type || "").toUpperCase();
     return t === "LOOKING_AWAY" || t === "PROLONGED_LOOK_AWAY" || t === "GAZE_DEVIATION";
   });
-  const leftGazeCount = lookingAwayEvents.filter((e: any) => (e.metadata?.direction || "").toUpperCase().includes("LEFT")).length;
-  const rightGazeCount = lookingAwayEvents.filter((e: any) => (e.metadata?.direction || "").toUpperCase().includes("RIGHT")).length;
-  const upGazeCount = lookingAwayEvents.filter((e: any) => (e.metadata?.direction || "").toUpperCase().includes("UP")).length;
-  const downGazeCount = lookingAwayEvents.filter((e: any) => (e.metadata?.direction || "").toUpperCase().includes("DOWN")).length;
-  const prolongedClosureCount = events.filter((e: any) => (e.event_type || e.type || "").toUpperCase() === "PROLONGED_EYE_CLOSURE").length;
+  const leftGazeCount = lookingAwayEvents.filter((e) => String(e.metadata?.direction || "").toUpperCase().includes("LEFT")).length;
+  const rightGazeCount = lookingAwayEvents.filter((e) => String(e.metadata?.direction || "").toUpperCase().includes("RIGHT")).length;
+  const upGazeCount = lookingAwayEvents.filter((e) => String(e.metadata?.direction || "").toUpperCase().includes("UP")).length;
+  const downGazeCount = lookingAwayEvents.filter((e) => String(e.metadata?.direction || "").toUpperCase().includes("DOWN")).length;
+  const prolongedClosureCount = events.filter((e) => String(e.event_type || e.type || "").toUpperCase() === "PROLONGED_EYE_CLOSURE").length;
   const totalLookAwaySec = Math.round(
-    lookingAwayEvents.reduce((acc: number, e: any) => {
-      const dur = e.metadata?.duration_ms ? e.metadata.duration_ms / 1000 : (e.metadata?.duration_seconds ? Number(e.metadata.duration_seconds) : 3.0);
+    lookingAwayEvents.reduce((acc: number, e) => {
+      const rawDurMs = e.metadata?.duration_ms;
+      const rawDurSec = e.metadata?.duration_seconds;
+      const dur = typeof rawDurMs === "number" ? rawDurMs / 1000 : (rawDurSec ? Number(rawDurSec) : 3.0);
       return acc + dur;
     }, 0) * 10
   ) / 10;
@@ -77,7 +79,7 @@ export function ProctoringReportView({
   const riskLabel = report?.risk_level || (isBreach ? "High Risk" : isFlagged ? "Suspicious" : isModerate ? "Moderate" : "Verified Clear");
 
   // Helper to ensure every snapshot always displays a verified biometric image
-  const getSnapshotImage = (snap: any, idx: number): string => {
+  const getSnapshotImage = (snap: ProctoringSnapshotItem, idx: number): string => {
     if (snap?.snapshot_data && typeof snap.snapshot_data === "string" && snap.snapshot_data.length > 50) {
       return snap.snapshot_data;
     }
@@ -459,7 +461,7 @@ export function ProctoringReportView({
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-2.5 max-h-96 overflow-y-auto p-1 bg-[#F7F5F0] rounded-2xl border border-[#E5E1D8]">
-            {snapshots.map((snap: any, idx: number) => {
+            {snapshots.map((snap, idx: number) => {
               const imgSrc = getSnapshotImage(snap, idx);
               return (
                 <button
@@ -525,11 +527,11 @@ export function ProctoringReportView({
                 <div className="p-3 rounded-xl bg-slate-800/60 border border-slate-700/60 font-mono text-xs space-y-1 text-slate-300">
                   <div className="flex justify-between">
                     <span className="text-slate-400">Capture Tag:</span>
-                    <strong className="text-emerald-400">{(snapshots[selectedPhotoIdx] as any).event_type || (snapshots[selectedPhotoIdx] as any).label || "Continuous 2s Check"}</strong>
+                    <strong className="text-emerald-400">{snapshots[selectedPhotoIdx].event_type || snapshots[selectedPhotoIdx].label || "Continuous 2s Check"}</strong>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-slate-400">Timestamp:</span>
-                    <span>{(snapshots[selectedPhotoIdx] as any).timestamp || "Verified session time"}</span>
+                    <span>{snapshots[selectedPhotoIdx].timestamp || "Verified session time"}</span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-slate-400">Biometric State:</span>
@@ -579,7 +581,7 @@ export function ProctoringReportView({
           </div>
         ) : (
           <div className="space-y-2 max-h-60 overflow-y-auto">
-            {events.map((v: any, i: number) => {
+            {events.map((v, i: number) => {
               const sev = String(v.severity || "LOW").toLowerCase();
               return (
                 <div
@@ -604,13 +606,13 @@ export function ProctoringReportView({
                     />
                     <div>
                       <span className="font-bold block">{v.event_type || v.type || "Violation"}</span>
-                      {v.metadata?.reason ? (
+                      {typeof v.metadata?.reason === "string" && v.metadata.reason ? (
                         <span className="text-[10.5px] text-[#475569] block mt-0.5 font-sans">
                           {v.metadata.reason}
                         </span>
                       ) : null}
                       <span className="text-[10px] opacity-75 block mt-0.5">
-                        Severity: {String(v.severity || "LOW").toUpperCase()} {v.question_id ? `· Question: ${v.question_id}` : ""} {v.metadata?.duration_seconds ? `· Duration: ${v.metadata.duration_seconds}s` : ""}
+                        Severity: {String(v.severity || "LOW").toUpperCase()} {v.question_id ? `· Question: ${v.question_id}` : ""} {v.metadata?.duration_seconds ? `· Duration: ${String(v.metadata.duration_seconds)}s` : ""}
                       </span>
                     </div>
                   </div>

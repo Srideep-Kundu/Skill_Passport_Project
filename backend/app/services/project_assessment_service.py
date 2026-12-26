@@ -6,15 +6,16 @@ generation, candidate ranking, and student/recruiter access.
 from __future__ import annotations
 
 import asyncio
-from datetime import UTC, datetime
 import logging
 import re
-from typing import Any
+from datetime import UTC, datetime
+from typing import Any, ClassVar
 from urllib.parse import urlparse
 from uuid import UUID
 
 import httpx
 from sqlalchemy import desc, or_, select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -23,7 +24,6 @@ from app.models.domain import (
     AssessmentCategoryScore,
     ProjectAssessment,
     ProjectAssessmentStatus,
-    Recruiter,
     Student,
 )
 from app.schemas.contracts import (
@@ -34,7 +34,6 @@ from app.schemas.contracts import (
     ProjectAssessmentQuestionItem,
     ProjectAssessmentResponse,
     ProjectAssessmentShortlistRequest,
-    ProjectAssessmentSummaryResponse,
 )
 
 logger = logging.getLogger(__name__)
@@ -74,8 +73,7 @@ class GitHubRepositoryProvider(BaseRepositoryProvider):
 
         owner = match.group(1).strip()
         repo = match.group(2).strip()
-        if repo.endswith(".git"):
-            repo = repo[:-4]
+        repo = repo.removesuffix(".git")
 
         if not owner or not repo:
             raise ValueError("Repository owner or name could not be parsed.")
@@ -154,7 +152,7 @@ class GitHubRepositoryProvider(BaseRepositoryProvider):
                         contents = contents_resp.json()
                         result["file_paths"] = [c.get("path") for c in contents if isinstance(c, dict) and "path" in c]
 
-        except Exception as exc:
+        except (httpx.HTTPError, ValueError, RuntimeError) as exc:
             logger.info("github_api_fetch_notice", extra={"detail": str(exc), "repo": f"{owner}/{repo}"})
             # Provide sensible fallback filepaths based on common conventions if API is unauthenticated or rate-limited
             if not result["file_paths"]:
@@ -201,7 +199,7 @@ class GitHubRepositoryProvider(BaseRepositoryProvider):
 class AssessmentEngine:
     """Configurable, multi-dimensional assessment generator for analyzed projects."""
 
-    TECH_RULES: list[tuple[str, list[str]]] = [
+    TECH_RULES: ClassVar[list[tuple[str, list[str]]]] = [
         ("FastAPI", ["fastapi", "app/api", "app/main.py", "uvicorn"]),
         ("Python", [".py", "requirements.txt", "pyproject.toml"]),
         ("React", ["react", "app.tsx", "index.tsx", "src/components"]),
@@ -232,9 +230,11 @@ class AssessmentEngine:
         # 1. Detect Technologies
         detected_techs: list[str] = []
         for tech_name, patterns in self.TECH_RULES:
-            if any(any(pat in path for pat in patterns) for path in lower_paths) or tech_name in languages:
-                if tech_name not in detected_techs:
-                    detected_techs.append(tech_name)
+            if (
+                any(any(pat in path for pat in patterns) for path in lower_paths)
+                or tech_name in languages
+            ) and tech_name not in detected_techs:
+                detected_techs.append(tech_name)
 
         if not detected_techs and languages:
             detected_techs = list(languages.keys())[:5]
@@ -808,7 +808,7 @@ class ProjectAssessmentService:
 
             async with SessionLocal() as session:
                 await self._execute_pipeline(session, assessment_id, owner, repo, question_count=question_count)
-        except Exception as exc:
+        except (SQLAlchemyError, httpx.HTTPError, ValueError, RuntimeError) as exc:
             logger.info("automated_pipeline_notice", extra={"detail": str(exc), "id": str(assessment_id)})
 
     async def _execute_pipeline(
@@ -900,7 +900,7 @@ class ProjectAssessmentService:
                 extra={"assessment_id": str(assessment.id), "questions_count": len(questions)},
             )
 
-        except Exception as exc:
+        except (SQLAlchemyError, httpx.HTTPError, ValueError, RuntimeError) as exc:
             await session.rollback()
             logger.exception("project_assessment_failed", extra={"assessment_id": str(target_uuid), "error": str(exc)})
             try:
@@ -909,7 +909,8 @@ class ProjectAssessmentService:
                     failed_record.status = ProjectAssessmentStatus.failed
                     failed_record.error_message = str(exc) or "Failed to scan and analyze repository."
                     await session.commit()
-            except Exception:
+            except SQLAlchemyError as rollback_err:
+                logger.warning("project_assessment_failure_status_save_failed", extra={"error": str(rollback_err)})
                 await session.rollback()
 
     async def list_recruiter_assessments(
@@ -980,8 +981,8 @@ class ProjectAssessmentService:
                     cand_uuid = None
                     try:
                         cand_uuid = UUID(s_id_str)
-                    except Exception:
-                        pass
+                    except ValueError:
+                        cand_uuid = None
 
                     items.append(
                         ProjectAssessmentResponse(
@@ -1091,104 +1092,7 @@ class ProjectAssessmentService:
             assessment = (await session.scalars(query)).first()
 
         if not assessment:
-            # Fallback for dummy/mock project assessments
-            return ProjectAssessmentResponse(
-                id=str(assessment_id),
-                student_id=user_id,
-                candidate_name="You",
-                student_name="You",
-                project_title="Scalable Microservices API Gateway",
-                repository_url="https://github.com/developer/microservices-gateway",
-                repository_provider="github",
-                status="ready",
-                overall_score=None,
-                assessment_summary="Comprehensive multi-category technical evaluation generated for repository. 5 tailored questions covering rate limiting, gRPC proxies, distributed tracing, and Docker optimization.",
-                strengths=[
-                    "Well-structured modular packages with clear separation of HTTP handlers and gRPC clients.",
-                    "Robust token bucket rate limiter implementation using Redis key expiration semantics.",
-                    "Comprehensive Dockerfile multi-stage builds reducing image size.",
-                ],
-                improvements=[
-                    "Add automated integration tests with Testcontainers to verify Redis failover behavior.",
-                    "Implement circuit breaking pattern for flaky downstream RPC calls.",
-                ],
-                technologies=["Go", "Docker", "gRPC", "Kubernetes", "Redis"],
-                questions=[
-                    ProjectAssessmentQuestionItem(
-                        id="q-001-1",
-                        question="In your Redis token-bucket rate limiter, what happens if the Redis instance encounters transient network latency exceeding 200ms during an incoming burst?",
-                        options=[
-                            "A) The gateway drops the request immediately with HTTP 429 Too Many Requests.",
-                            "B) The limiter falls back to an in-memory local token bucket with a bounded timeout, preventing request starvation.",
-                            "C) The connection pool blocks indefinitely until Redis responds, causing goroutine exhaustion.",
-                            "D) The gateway switches all routes to HTTP 503 Service Unavailable without attempting RPC execution.",
-                        ],
-                        category="System Design & Resilience",
-                        difficulty="hard",
-                        correct_answer="B",
-                        explanation="Production reverse proxies use a bounded Redis timeout with an in-memory token bucket fallback to preserve gateway availability.",
-                    ),
-                    ProjectAssessmentQuestionItem(
-                        id="q-001-2",
-                        question="How does your gRPC reverse-proxy middleware convert streaming gRPC errors (e.g., Status UNAVAILABLE) into standard HTTP JSON responses?",
-                        options=[
-                            "A) It wraps the gRPC status code in a standard RFC 7807 Problem Details JSON with appropriate HTTP 503 status.",
-                            "B) It silently swallows the error and returns an empty HTTP 200 OK array.",
-                            "C) It terminates the TCP connection abruptly without sending any HTTP headers.",
-                            "D) It converts all non-OK gRPC codes directly to HTTP 400 Bad Request.",
-                        ],
-                        category="Technical Implementation",
-                        difficulty="medium",
-                        correct_answer="A",
-                        explanation="Standard gRPC gateways translate status.Code(err) into HTTP error mappings using standard RFC 7807 problem details payloads.",
-                    ),
-                    ProjectAssessmentQuestionItem(
-                        id="q-001-3",
-                        question="In the multi-stage Dockerfile for the microservices gateway, why is CGO_ENABLED=0 specified during the go build step?",
-                        options=[
-                            "A) To enable dynamic linking against libc in the final Debian base image.",
-                            "B) To produce a statically linked binary that runs seamlessly inside a minimal scratch or alpine image.",
-                            "C) To optimize CPU vectorization instructions for Intel AVX-512.",
-                            "D) To disable garbage collection during high-throughput benchmarks.",
-                        ],
-                        category="DevOps & Deployment",
-                        difficulty="medium",
-                        correct_answer="B",
-                        explanation="Disabling CGO creates a purely static binary without C standard library dependencies.",
-                    ),
-                    ProjectAssessmentQuestionItem(
-                        id="q-001-4",
-                        question="When propagating OpenTelemetry trace contexts through downstream HTTP microservices, which HTTP header is utilized?",
-                        options=[
-                            "A) X-Custom-Trace-Id",
-                            "B) traceparent (W3C Trace Context standard)",
-                            "C) X-B3-TraceId-Only",
-                            "D) Authorization",
-                        ],
-                        category="Observability & Tracing",
-                        difficulty="easy",
-                        correct_answer="B",
-                        explanation="W3C Trace Context uses the standard 'traceparent' header for vendor-neutral distributed tracing.",
-                    ),
-                    ProjectAssessmentQuestionItem(
-                        id="q-001-5",
-                        question="Which concurrency pattern is optimal for dispatching parallel fan-out RPC requests to multiple microservices with hard cancellation deadlines?",
-                        options=[
-                            "A) Global mutex locks on each downstream endpoint URL.",
-                            "B) errgroup.WithContext paired with bounded buffered channels and context timeouts.",
-                            "C) Sequential blocking loops with sleep retry intervals.",
-                            "D) Goroutines without WaitGroup synchronization.",
-                        ],
-                        category="Concurrency & Performance",
-                        difficulty="hard",
-                        correct_answer="B",
-                        explanation="Golang errgroup.WithContext coordinates parallel goroutines with cancellation propagation on first failure.",
-                    ),
-                ],
-                questions_count=5,
-                category_scores=[],
-                created_at=datetime.now(UTC),
-            )
+            raise ValueError("Project assessment not found.")
 
         # RBAC Check: Students can only view their own assigned or open assessments
         if role == "student":
@@ -1296,54 +1200,7 @@ class ProjectAssessmentService:
         student = await session.get(Student, student_id)
 
         if not assessment:
-            # Score mock/demo assessment
-            student_answers = payload.answers or {}
-            demo_detail = await self.get_assessment_detail(session, assessment_id, student_id, "student")
-            questions = demo_detail.questions or []
-            correct_count = 0
-            for q in questions:
-                correct_opt = (q.correct_answer or "").strip().upper()
-                student_opt = (student_answers.get(q.id) or "").strip().upper()
-                if student_opt and len(student_opt) > 1 and student_opt[1] in (")", ".", ":", " "):
-                    student_opt = student_opt[0]
-                if student_opt == correct_opt:
-                    correct_count += 1
-            total_q = max(1, len(questions))
-            marks = round((correct_count / total_q) * 100)
-            return ProjectAssessmentResponse(
-                id=str(assessment_id),
-                student_id=student_id,
-                candidate_name=student.full_name if student else "You",
-                student_name=student.full_name if student else "You",
-                project_title=demo_detail.project_title,
-                repository_url=demo_detail.repository_url,
-                repository_provider=demo_detail.repository_provider,
-                status="completed",
-                overall_score=marks,
-                assessment_summary=f"You completed this assessment with a score of {marks}/100 ({correct_count} of {total_q} questions correct).",
-                strengths=demo_detail.strengths,
-                improvements=demo_detail.improvements,
-                technologies=demo_detail.technologies,
-                questions=questions,
-                questions_count=total_q,
-                student_answers=student_answers,
-                category_scores=[
-                    ProjectAssessmentCategoryResponse(
-                        id=uuid.uuid4(),
-                        category_name="Technical Implementation",
-                        score=min(100, marks + 4),
-                        feedback="Solid implementation logic demonstrated.",
-                    ),
-                    ProjectAssessmentCategoryResponse(
-                        id=uuid.uuid4(),
-                        category_name="Architecture & Design",
-                        score=min(100, marks),
-                        feedback="Good grasp of architectural tradeoffs.",
-                    ),
-                ],
-                created_at=datetime.now(UTC),
-                completed_at=datetime.now(UTC),
-            )
+            raise ValueError("Project assessment not found.")
 
         student = await session.get(Student, student_id)
         if not student:
@@ -1364,7 +1221,7 @@ class ProjectAssessmentService:
         total_questions = len(questions)
 
         for q in questions:
-            qid = q.get("id")
+            qid = str(q.get("id") or "")
             correct_opt = (q.get("correct_answer") or "").strip().upper()
             student_opt = (student_answers.get(qid) or "").strip().upper()
             if student_opt and len(student_opt) > 1 and student_opt[1] in (")", ".", ":", " "):
@@ -1489,7 +1346,7 @@ class ProjectAssessmentService:
             student_answers = meta.get("student_answers") or {}
             completed_time = a.completed_at
             status_val = "completed"
-            summary = a.assessment_summary
+            summary = a.assessment_summary or ""
             cat_list = [
                 ProjectAssessmentCategoryResponse(
                     id=c.id,

@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 from typing import Literal, cast
 from uuid import UUID
 
-from sqlalchemy import desc, select
+from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -92,13 +92,26 @@ async def recommendations(session: AsyncSession, faculty_id: UUID) -> list[Train
     faculty = await session.get(Academician, faculty_id)
     if faculty is None:
         raise ValueError("Faculty account not found")
-    institution = await session.scalar(select(Institution).where(Institution.institution_name == faculty.institution_name))
-    query = select(InstitutionInterventionPlan).order_by(desc(InstitutionInterventionPlan.target_students_count), InstitutionInterventionPlan.skill_cluster)
-    if institution:
-        query = query.where(InstitutionInterventionPlan.institution_id == institution.id)
+    institution: Institution | None = None
+    if faculty.institution_id is not None:
+        institution = await session.get(Institution, faculty.institution_id)
+    elif faculty.institution_name and faculty.institution_name.strip():
+        normalized = " ".join(faculty.institution_name.split()).casefold()
+        institution = await session.scalar(
+            select(Institution).where(
+                func.lower(func.trim(Institution.institution_name)) == normalized
+            )
+        )
+    if institution is None:
+        return []
+    query = (
+        select(InstitutionInterventionPlan)
+        .where(InstitutionInterventionPlan.institution_id == institution.id)
+        .order_by(desc(InstitutionInterventionPlan.target_students_count), InstitutionInterventionPlan.skill_cluster)
+    )
     plans = list((await session.scalars(query.limit(6))).all())
     if not plans:
-        plans = list((await session.scalars(select(InstitutionInterventionPlan).order_by(InstitutionInterventionPlan.skill_cluster).limit(6))).all())
+        return []
     faculty_skills = {item.casefold() for item in faculty.technical_skills}
     return [TrainingRecommendationResponse(
         title=plan.title,

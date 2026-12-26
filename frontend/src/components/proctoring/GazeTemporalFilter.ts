@@ -14,7 +14,7 @@ export interface GazeViolationPayload {
   direction: GazeState | "PROLONGED_CLOSURE";
   durationMs: number;
   confidence: number;
-  metadata: Record<string, any>;
+  metadata: Record<string, unknown>;
 }
 
 export interface GazeFilterConfig {

@@ -1,5 +1,6 @@
 """Verification script for 3 Canonical Demo Accounts (Recruiter, Faculty, Institution) + Student."""
 import asyncio
+
 import httpx
 
 API_BASE = "http://localhost:8000"

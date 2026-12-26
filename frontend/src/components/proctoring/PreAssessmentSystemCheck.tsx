@@ -209,7 +209,9 @@ export function PreAssessmentSystemCheck({
 
         // Setup audio level meter with robust AudioContext handling
         try {
-          const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+          const AudioCtx =
+            window.AudioContext ||
+            (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
           if (AudioCtx) {
             if (audioContextRef.current && audioContextRef.current.state !== "closed") {
               audioContextRef.current.close().catch(() => {});
@@ -260,7 +262,8 @@ export function PreAssessmentSystemCheck({
   // Perform Initial Diagnostics
   useEffect(() => {
     // 1. Fullscreen API check
-    if (document.fullscreenEnabled || (document as any).webkitFullscreenEnabled) {
+    const docWithWebkit = document as Document & { webkitFullscreenEnabled?: boolean };
+    if (document.fullscreenEnabled || docWithWebkit.webkitFullscreenEnabled) {
       setFullscreenState("supported");
     } else {
       setFullscreenState("unsupported");

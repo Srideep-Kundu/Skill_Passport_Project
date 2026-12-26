@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo } from "react";
+import { useCallback, useEffect, useState, useMemo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Code2,
@@ -49,13 +49,13 @@ export function StudentProjectAssessments({ token }: StudentProjectAssessmentsPr
   const [isSubmittingQuiz, setIsSubmittingQuiz] = useState(false);
   const [isLoadingQuiz, setIsLoadingQuiz] = useState(false);
 
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
     setIsLoading(true);
     try {
       const data = await api.getStudentProjectAssessments(token);
       const safeList = Array.isArray(data?.items) ? data.items : (Array.isArray(data) ? data : []);
       if (safeList.length > 0) {
-        const ids = new Set(safeList.map((i: any) => i.id));
+        const ids = new Set(safeList.map((i: ProjectAssessmentSummary) => i.id));
         const extra = DUMMY_PROJECT_ASSESSMENT_SUMMARIES.filter((d) => !ids.has(d.id));
         setAssessments([...safeList, ...extra]);
       } else {
@@ -66,11 +66,11 @@ export function StudentProjectAssessments({ token }: StudentProjectAssessmentsPr
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [token]);
 
   useEffect(() => {
     void loadData();
-  }, [token]);
+  }, [loadData]);
 
   const handleOpenDetail = async (assessmentId: string) => {
     setSelectedAssessmentId(assessmentId);
@@ -138,8 +138,8 @@ export function StudentProjectAssessments({ token }: StudentProjectAssessmentsPr
       void loadData();
       setDetailAssessment(updated);
       setSelectedAssessmentId(updated.id);
-    } catch (err: any) {
-      toast.error(err?.message || "Failed to submit assessment answers");
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to submit assessment answers");
     } finally {
       setIsSubmittingQuiz(false);
     }

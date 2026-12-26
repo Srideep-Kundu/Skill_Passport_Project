@@ -1,13 +1,14 @@
 import secrets
 import urllib.parse
+from pathlib import Path
 from typing import Annotated, Any, Literal, cast
-from uuid import UUID
+from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+import httpx
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile, status
 from google.auth.transport import requests as google_requests
 from google.oauth2 import id_token
-import httpx
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -33,6 +34,7 @@ from app.models import (
 from app.schemas.contracts import (
     AcademicianRegistration,
     AccountPreferenceResponse,
+    AccountProfileUpdate,
     ForgotPasswordRequest,
     ForgotPasswordResponse,
     GitHubAuthExchangeRequest,
@@ -88,12 +90,36 @@ async def _email_taken(session: AsyncSession, email: str) -> bool:
     return student is not None or recruiter is not None or academician is not None or institution is not None or admin is not None
 
 
+async def _resolve_institution_id(session: AsyncSession, institution_name: str | None) -> UUID | None:
+    if not institution_name or not institution_name.strip():
+        return None
+    normalized = " ".join(institution_name.split()).casefold()
+    matches = list(
+        (
+            await session.scalars(
+                select(Institution.id).where(
+                    func.lower(func.trim(Institution.institution_name)) == normalized
+                )
+            )
+        ).all()
+    )
+    return matches[0] if len(matches) == 1 else None
+
+
 @router.post("/register/student", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
 async def register_student(payload: StudentRegistration, request: Request, session: Annotated[AsyncSession, Depends(get_session)]) -> TokenResponse:
     await enforce_rate_limit("registration", _request_subject(request), get_settings().registration_rate_limit_per_minute)
     if await _email_taken(session, payload.email):
         raise HTTPException(status.HTTP_409_CONFLICT, "An account with this email already exists.")
-    student = Student(email=payload.email.casefold(), password_hash=hash_password(payload.password), full_name=payload.full_name, university=payload.university, graduation_year=payload.graduation_year)
+    institution_id = await _resolve_institution_id(session, payload.university)
+    student = Student(
+        email=payload.email.casefold(),
+        password_hash=hash_password(payload.password),
+        full_name=payload.full_name,
+        university=payload.university,
+        institution_id=institution_id,
+        graduation_year=payload.graduation_year,
+    )
     session.add(student)
     await session.flush()
     session.add(AccountEmail(email=student.email, account_id=student.id, role=Role.student))
@@ -127,11 +153,13 @@ async def register_academician(payload: AcademicianRegistration, request: Reques
     await enforce_rate_limit("registration", _request_subject(request), get_settings().registration_rate_limit_per_minute)
     if await _email_taken(session, payload.email):
         raise HTTPException(status.HTTP_409_CONFLICT, "An account with this email already exists.")
+    institution_id = await _resolve_institution_id(session, payload.institution_name)
     academician = Academician(
         email=payload.email.casefold(),
         password_hash=hash_password(payload.password),
         full_name=payload.full_name,
         institution_name=payload.institution_name,
+        institution_id=institution_id,
         department=payload.department,
         designation=payload.designation,
         research_areas=payload.research_areas,
@@ -185,10 +213,7 @@ async def register_institution(payload: InstitutionRegistration, request: Reques
 
 @router.post("/login", response_model=TokenResponse)
 async def login(payload: LoginRequest, request: Request, session: Annotated[AsyncSession, Depends(get_session)]) -> TokenResponse:
-    try:
-        await enforce_rate_limit("login", _request_subject(request), get_settings().login_rate_limit_per_minute)
-    except Exception:
-        pass
+    await enforce_rate_limit("login", _request_subject(request), get_settings().login_rate_limit_per_minute)
     email = payload.email.casefold()
     candidate_emails = [email]
     if email in ("maya@example.demo", "maya@poly.demo"):
@@ -464,9 +489,40 @@ async def login_with_google(
         return TokenResponse(access_token=create_access_token(new_student.id, Role.student), role="student")
 
 
-@router.get("/me")
-async def get_me(
-    principal: Annotated[Student | Recruiter | Admin | Academician | Institution, Depends(current_principal)],
+_MAX_AVATAR_BYTES = 2 * 1024 * 1024
+
+
+def _uploads_avatars_dir() -> Path:
+    base = Path("/app/uploads") if Path("/app/uploads").exists() else Path("./uploads")
+    avatars_dir = base / "avatars"
+    avatars_dir.mkdir(parents=True, exist_ok=True)
+    return avatars_dir
+
+
+def _detect_image_extension(content: bytes) -> str | None:
+    if content.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ".png"
+    if content.startswith(b"\xff\xd8\xff"):
+        return ".jpg"
+    if len(content) >= 12 and content[:4] == b"RIFF" and content[8:12] == b"WEBP":
+        return ".webp"
+    return None
+
+
+def _remove_local_avatar(url: str | None) -> None:
+    if not url or not url.startswith("/uploads/avatars/"):
+        return
+    filename = url.removeprefix("/uploads/avatars/")
+    if not filename or "/" in filename or "\\" in filename or ".." in filename:
+        return
+    avatars_dir = _uploads_avatars_dir().resolve()
+    candidate = (avatars_dir / filename).resolve()
+    if candidate.parent == avatars_dir and candidate.is_file():
+        candidate.unlink(missing_ok=True)
+
+
+def _serialize_me(
+    principal: Student | Recruiter | Admin | Academician | Institution,
 ) -> dict[str, Any]:
     role_val = principal.role if hasattr(principal, "role") else "unknown"
     data: dict[str, Any] = {
@@ -487,7 +543,90 @@ async def get_me(
         data["designation"] = principal.designation
     if hasattr(principal, "university"):
         data["university"] = principal.university
+    if hasattr(principal, "graduation_year"):
+        data["graduation_year"] = principal.graduation_year
+    if hasattr(principal, "github_username"):
+        data["github_username"] = principal.github_username
+    if hasattr(principal, "recruiter_evidence_consent"):
+        data["recruiter_evidence_consent"] = principal.recruiter_evidence_consent
+    if hasattr(principal, "profile_picture_url"):
+        data["profile_picture_url"] = principal.profile_picture_url
     return data
+
+
+@router.get("/me")
+async def get_me(
+    principal: Annotated[Student | Recruiter | Admin | Academician | Institution, Depends(current_principal)],
+) -> dict[str, Any]:
+    return _serialize_me(principal)
+
+
+@router.patch("/me")
+async def update_me(
+    payload: AccountProfileUpdate,
+    principal: Annotated[Student | Recruiter | Admin | Academician | Institution, Depends(current_principal)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> dict[str, Any]:
+    """Update authenticated principal's own profile attributes without trusting client IDs."""
+    fields = payload.model_fields_set
+    if "full_name" in fields and hasattr(principal, "full_name"):
+        if payload.full_name is None and isinstance(principal, Student):
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Full name cannot be empty.")
+        principal.full_name = payload.full_name
+    if "company_name" in fields and hasattr(principal, "company_name"):
+        if payload.company_name is None:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Company name cannot be empty.")
+        principal.company_name = payload.company_name
+    if "university" in fields and hasattr(principal, "university"):
+        principal.university = payload.university
+    if "graduation_year" in fields and hasattr(principal, "graduation_year"):
+        principal.graduation_year = payload.graduation_year
+    await session.commit()
+    await session.refresh(principal)
+    return _serialize_me(principal)
+
+
+@router.post("/me/avatar")
+async def upload_my_avatar(
+    principal: Annotated[Student | Recruiter | Admin | Academician | Institution, Depends(current_principal)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+    file: Annotated[UploadFile, File(...)],
+) -> dict[str, Any]:
+    """Upload or replace the authenticated student's profile picture."""
+    if not hasattr(principal, "profile_picture_url"):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Profile picture upload is only supported for student and recruiter accounts.")
+    content = await file.read(_MAX_AVATAR_BYTES + 1)
+    if len(content) > _MAX_AVATAR_BYTES:
+        raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "Profile image must be 2 MB or smaller.")
+    ext = _detect_image_extension(content)
+    if ext is None:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Avatar must be a valid PNG, JPEG, or WEBP image.")
+
+    avatars_dir = _uploads_avatars_dir()
+    filename = f"{principal.id}-{uuid4().hex}{ext}"
+    (avatars_dir / filename).write_bytes(content)
+    old_url = principal.profile_picture_url
+    principal.profile_picture_url = f"/uploads/avatars/{filename}"
+    await session.commit()
+    await session.refresh(principal)
+    _remove_local_avatar(old_url)
+    return _serialize_me(principal)
+
+
+@router.delete("/me/avatar")
+async def delete_my_avatar(
+    principal: Annotated[Student | Recruiter | Admin | Academician | Institution, Depends(current_principal)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> dict[str, Any]:
+    """Remove the authenticated student's profile picture."""
+    if not hasattr(principal, "profile_picture_url"):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Profile picture removal is only supported for student and recruiter accounts.")
+    old_url = principal.profile_picture_url
+    principal.profile_picture_url = None
+    await session.commit()
+    await session.refresh(principal)
+    _remove_local_avatar(old_url)
+    return _serialize_me(principal)
 
 
 @router.get("/me/preferences", response_model=AccountPreferenceResponse)
@@ -601,65 +740,65 @@ async def github_exchange(
     if payload.role == "student":
         # Try by github_id first, then email
         result = await session.execute(select(Student).where(Student.github_id == gh_id))
-        user = result.scalar_one_or_none()
-        if user is None:
+        student_user = result.scalar_one_or_none()
+        if student_user is None:
             result = await session.execute(select(Student).where(Student.email == gh_email.casefold()))
-            user = result.scalar_one_or_none()
-            if user is not None:
-                user.github_id = gh_id
-                if not user.github_username:
-                    user.github_username = gh_login
+            student_user = result.scalar_one_or_none()
+            if student_user is not None:
+                student_user.github_id = gh_id
+                if not student_user.github_username:
+                    student_user.github_username = gh_login
                 await session.commit()
-        if user is None:
-            user = Student(
+        if student_user is None:
+            student_user = Student(
                 email=gh_email.casefold(),
                 password_hash=hash_password(secrets.token_urlsafe(32)),
                 full_name=gh_name,
                 github_id=gh_id,
                 github_username=gh_login,
             )
-            session.add(user)
+            session.add(student_user)
             await session.flush()
-            session.add(AccountEmail(email=user.email, account_id=user.id, role=Role.student))
+            session.add(AccountEmail(email=student_user.email, account_id=student_user.id, role=Role.student))
             try:
                 await session.commit()
-                await session.refresh(user)
+                await session.refresh(student_user)
             except IntegrityError:
                 await session.rollback()
                 raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="account_already_exists")
         return TokenResponse(
-            access_token=create_access_token(user.id, Role.student),
+            access_token=create_access_token(student_user.id, Role.student),
             token_type="bearer",
             role="student",
         )
     else:  # recruiter
-        result = await session.execute(select(Recruiter).where(Recruiter.github_id == gh_id))
-        user = result.scalar_one_or_none()
-        if user is None:
-            result = await session.execute(select(Recruiter).where(Recruiter.email == gh_email.casefold()))
-            user = result.scalar_one_or_none()
-            if user is not None:
-                user.github_id = gh_id
+        rec_result = await session.execute(select(Recruiter).where(Recruiter.github_id == gh_id))
+        recruiter_user: Recruiter | None = rec_result.scalar_one_or_none()
+        if recruiter_user is None:
+            rec_email_res = await session.execute(select(Recruiter).where(Recruiter.email == gh_email.casefold()))
+            recruiter_user = rec_email_res.scalar_one_or_none()
+            if recruiter_user is not None:
+                recruiter_user.github_id = gh_id
                 await session.commit()
-        if user is None:
+        if recruiter_user is None:
             company = payload.company_name or f"{gh_name}'s Company"
-            user = Recruiter(
+            recruiter_user = Recruiter(
                 email=gh_email.casefold(),
                 password_hash=hash_password(secrets.token_urlsafe(32)),
                 company_name=company,
                 github_id=gh_id,
             )
-            session.add(user)
+            session.add(recruiter_user)
             await session.flush()
-            session.add(AccountEmail(email=user.email, account_id=user.id, role=Role.recruiter))
+            session.add(AccountEmail(email=recruiter_user.email, account_id=recruiter_user.id, role=Role.recruiter))
             try:
                 await session.commit()
-                await session.refresh(user)
+                await session.refresh(recruiter_user)
             except IntegrityError:
                 await session.rollback()
                 raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="account_already_exists")
         return TokenResponse(
-            access_token=create_access_token(user.id, Role.recruiter),
+            access_token=create_access_token(recruiter_user.id, Role.recruiter),
             token_type="bearer",
             role="recruiter",
         )

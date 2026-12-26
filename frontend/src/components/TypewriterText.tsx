@@ -76,7 +76,7 @@ export function TypewriterText({
         <motion.span
           animate={{ opacity: [1, 0, 1] }}
           transition={{ duration: 0.6, repeat: Infinity, ease: "easeInOut" }}
-          className="inline-block ml-0.5 font-normal text-indigo-500 dark:text-indigo-400 select-none"
+          className="inline-block ml-0.5 font-normal text-[var(--accent)] select-none"
         >
           |
         </motion.span>

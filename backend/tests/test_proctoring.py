@@ -1,6 +1,6 @@
 """Tests for Assessment Proctoring & Keystroke Dynamics System."""
-from uuid import uuid4
 from datetime import UTC, datetime
+from uuid import uuid4
 
 import httpx
 import pytest
@@ -22,9 +22,7 @@ from app.models import (
     Student,
 )
 from app.services.proctoring_service import (
-    PENALTY_WEIGHTS,
     calculate_integrity_score,
-    proctoring_service,
 )
 
 
@@ -280,7 +278,6 @@ async def test_proctoring_rbac_security(proctoring_client):
         session.add_all([s1, s2, r, asmt, proc_sess])
         await session.commit()
 
-    student1_token = create_access_token(student1_id, "student")
     student2_token = create_access_token(student2_id, "student")
     recruiter_token = create_access_token(recruiter_id, "recruiter")
 
