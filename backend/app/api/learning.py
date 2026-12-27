@@ -3,11 +3,12 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_session
-from app.core.security import require_role
-from app.models import Student
+from app.core.security import current_principal, require_role
+from app.models import Academician, Student
 from app.schemas.contracts import (
     CourseEnrollmentResponse,
     CourseProgressUpdate,
@@ -65,6 +66,7 @@ async def update_progress(
 
 @router.get("/faculty-videos", response_model=FacultyVideoListResponse)
 async def get_faculty_videos(
+    student: Annotated[Student, Depends(require_role("student"))],
     session: Annotated[AsyncSession, Depends(get_session)],
     faculty_name: str | None = Query(default=None, description="Filter specifically by Faculty Name"),
     subject: str | None = Query(default=None, description="Filter by Subject / Domain"),
@@ -85,6 +87,7 @@ async def get_faculty_videos(
 
 @router.post("/faculty-videos/{video_id}/view")
 async def track_video_view(
+    student: Annotated[Student, Depends(require_role("student"))],
     video_id: UUID,
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> dict[str, int]:
@@ -95,3 +98,21 @@ async def track_video_view(
     except ValueError as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
 
+
+
+@router.get("/faculty-videos/{video_id}/media")
+async def get_faculty_video_media(
+    video_id: UUID,
+    principal: Annotated[
+        Student | Academician,
+        Depends(current_principal),
+    ],
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> FileResponse:
+    """Deliver a lecture only after checking current access rights."""
+
+    return await academician_service.get_private_faculty_video(
+        session,
+        video_id,
+        principal,
+    )

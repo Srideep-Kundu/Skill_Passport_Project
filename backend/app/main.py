@@ -9,7 +9,6 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
-from fastapi.staticfiles import StaticFiles
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
 from sqlalchemy import text
@@ -135,14 +134,7 @@ for category in ("videos", "avatars", "social_media"):
 
 # Expose only explicitly approved public asset directories.
 # Private uploads must use authorized API endpoints.
-for category in ("avatars", "videos"):
-    public_dir = uploads_dir / category
 
-    app.mount(
-        f"/uploads/{category}",
-        StaticFiles(directory=str(public_dir), follow_symlink=False),
-        name=f"uploads_{category}",
-    )
 
 app.include_router(automation_policies.router)
 app.include_router(automation_policies.queue_router)

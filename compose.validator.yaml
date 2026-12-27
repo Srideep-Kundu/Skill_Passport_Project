@@ -1,0 +1,23 @@
+services:
+  video-validator:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.validator
+    network_mode: none
+    read_only: true
+    user: "10001:101"
+    mem_limit: 512m
+    memswap_limit: 512m
+    cpus: 1.0
+    pids_limit: 64
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=224m,mode=0700,uid=10001,gid=101
+    volumes:
+      - validator-socket:/run/validator
+
+volumes:
+  validator-socket:

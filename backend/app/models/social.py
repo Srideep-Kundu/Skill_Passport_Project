@@ -31,6 +31,12 @@ class SocialPrivacyPreference(Base):
     profile_visibility: Mapped[str] = mapped_column(
         String(24), default="public", nullable=False
     )  # public, connections, institution, private
+    avatar_visibility: Mapped[str] = mapped_column(
+        String(24),
+        default="private",
+        server_default="private",
+        nullable=False,
+    )
     default_post_visibility: Mapped[str] = mapped_column(
         String(24), default="public", nullable=False
     )  # public, connections, institution, private

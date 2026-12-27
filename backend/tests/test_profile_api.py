@@ -154,3 +154,114 @@ async def test_recruiter_can_update_profile_organization_and_avatar(client: http
     deleted = await client.delete("/auth/me/avatar", headers={"Authorization": f"Bearer {token}"})
     assert deleted.status_code == 200
     assert deleted.json()["profile_picture_url"] is None
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("role", ["student", "recruiter"])
+async def test_owner_can_retrieve_private_avatar(
+    client: httpx.AsyncClient,
+    role: str,
+) -> None:
+    token = await register(
+        client,
+        role,
+        f"private-avatar-{role}@example.test",
+    )
+    headers = {"Authorization": f"Bearer {token}"}
+
+    png_bytes = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+
+    uploaded = await client.post(
+        "/auth/me/avatar",
+        files={
+            "file": ("avatar.png", png_bytes, "image/png")
+        },
+        headers=headers,
+    )
+
+    assert uploaded.status_code == 200
+
+    try:
+        response = await client.get(
+            "/auth/me/avatar",
+            headers=headers,
+        )
+
+        assert response.status_code == 200
+        assert response.content == png_bytes
+        assert response.headers["content-type"] == "image/png"
+        assert response.headers["cache-control"] == "private, no-store"
+        assert response.headers["x-content-type-options"] == "nosniff"
+
+    finally:
+        deleted = await client.delete(
+            "/auth/me/avatar",
+            headers=headers,
+        )
+        assert deleted.status_code == 200
+
+@pytest.mark.asyncio
+async def test_student_can_view_permitted_profile_avatar(
+    client: httpx.AsyncClient,
+) -> None:
+    owner_token = await register(
+        client,
+        "student",
+        "avatar-owner@example.test",
+    )
+
+    viewer_token = await register(
+        client,
+        "student",
+        "avatar-viewer@example.test",
+    )
+
+    owner_headers = {
+        "Authorization": f"Bearer {owner_token}"
+    }
+
+    viewer_headers = {
+        "Authorization": f"Bearer {viewer_token}"
+    }
+
+    png_bytes = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+
+    uploaded = await client.post(
+        "/auth/me/avatar",
+        files={
+            "file": ("avatar.png", png_bytes, "image/png")
+        },
+        headers=owner_headers,
+    )
+
+    assert uploaded.status_code == 200
+    owner_id = uploaded.json()["id"]
+
+    privacy = await client.patch(
+        "/social/privacy",
+        json={
+            "profile_visibility": "public",
+            "avatar_visibility": "public",
+        },
+        headers=owner_headers,
+    )
+
+    assert privacy.status_code == 200
+    assert privacy.json()["avatar_visibility"] == "public"
+
+    try:
+        response = await client.get(
+            f"/auth/profiles/{owner_id}/avatar",
+            headers=viewer_headers,
+        )
+
+        assert response.status_code == 200
+        assert response.content == png_bytes
+        assert response.headers["content-type"] == "image/png"
+        assert response.headers["cache-control"] == "private, no-store"
+
+    finally:
+        deleted = await client.delete(
+            "/auth/me/avatar",
+            headers=owner_headers,
+        )
+        assert deleted.status_code == 200

@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 
 import httpx
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile, status
+from fastapi.responses import FileResponse
 from google.auth.transport import requests as google_requests
 from google.oauth2 import id_token
 from sqlalchemy import func, select
@@ -52,7 +53,12 @@ from app.schemas.contracts import (
     VerifyResetTokenResponse,
 )
 from app.services.email_service import send_password_reset_email
+from app.services.private_media_service import (
+    private_media_response,
+    resolve_private_file,
+)
 from app.services.rate_limit_service import enforce_rate_limit
+from app.services.social_privacy_service import can_view_student_avatar
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -520,6 +526,54 @@ def _remove_local_avatar(url: str | None) -> None:
     if candidate.parent == avatars_dir and candidate.is_file():
         candidate.unlink(missing_ok=True)
 
+def _private_avatar_response(
+    owner: Student | Recruiter,
+) -> FileResponse:
+    """Return the current avatar of an authorized account."""
+
+    prefix = "/uploads/avatars/"
+    url = owner.profile_picture_url
+
+    if not url or not url.startswith(prefix):
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND,
+            "Media not available",
+        )
+
+    filename = url.removeprefix(prefix)
+
+    if not filename.startswith(f"{owner.id}-"):
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND,
+            "Media not available",
+    )
+
+    media_types = {
+        ".png": "image/png",
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+        ".webp": "image/webp",
+    }
+
+    media_type = media_types.get(
+        Path(filename).suffix.lower()
+    )
+
+    if media_type is None:
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND,
+            "Media not available",
+        )
+
+    file_path = resolve_private_file(
+        _uploads_avatars_dir(),
+        filename,
+    )
+
+    return private_media_response(
+        file_path,
+        media_type,
+    )
 
 def _serialize_me(
     principal: Student | Recruiter | Admin | Academician | Institution,
@@ -585,6 +639,59 @@ async def update_me(
     await session.refresh(principal)
     return _serialize_me(principal)
 
+@router.get("/me/avatar")
+async def get_my_avatar(
+    principal: Annotated[
+        Student | Recruiter | Admin | Academician | Institution,
+        Depends(current_principal),
+    ],
+) -> FileResponse:
+    """Retrieve the authenticated account's current avatar."""
+
+    if not isinstance(principal, (Student, Recruiter)):
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "Profile picture access is not supported for this account.",
+        )
+
+    return _private_avatar_response(principal)
+
+@router.get("/profiles/{account_id}/avatar")
+async def get_profile_avatar(
+    account_id: UUID,
+    principal: Annotated[
+        Student | Recruiter | Admin | Academician | Institution,
+        Depends(current_principal),
+    ],
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> FileResponse:
+    """Retrieve an avatar under the existing student privacy policy."""
+
+    if not isinstance(principal, Student):
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND,
+            "Media not available",
+        )
+
+    target = await session.get(Student, account_id)
+
+    if target is None:
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND,
+            "Media not available",
+        )
+
+    if not await can_view_student_avatar(
+        session,
+        viewer=principal,
+        target=target,
+    ):
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND,
+            "Media not available",
+        )
+
+    return _private_avatar_response(target)
 
 @router.post("/me/avatar")
 async def upload_my_avatar(

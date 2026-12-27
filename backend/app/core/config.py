@@ -566,6 +566,27 @@ class Settings(BaseSettings):
             "SOCIAL_MEDIA_MAX_VIDEO_BYTES",
         ),
     )
+
+    faculty_video_max_upload_bytes: int = Field(
+        default=100 * 1024 * 1024,
+        ge=1,
+        le=200 * 1024 * 1024,
+        validation_alias=AliasChoices(
+            "SKILL_PASSPORT_FACULTY_VIDEO_MAX_UPLOAD_BYTES",
+            "FACULTY_VIDEO_MAX_UPLOAD_BYTES",
+        ),
+    )
+
+    faculty_video_min_free_disk_bytes: int = Field(
+        default=200 * 1024 * 1024,
+        ge=0,
+        le=10 * 1024 * 1024 * 1024,
+        validation_alias=AliasChoices(
+            "SKILL_PASSPORT_FACULTY_VIDEO_MIN_FREE_DISK_BYTES",
+            "FACULTY_VIDEO_MIN_FREE_DISK_BYTES",
+        ),
+    )
+
     social_media_max_doc_bytes: int = Field(
         default=15 * 1024 * 1024,
         ge=1,

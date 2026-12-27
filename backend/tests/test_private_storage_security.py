@@ -63,7 +63,7 @@ def test_storage_validation_runs_in_development(
     assert observed == [True]
 
 
-def test_public_storage_policy_is_explicit() -> None:
+def test_private_uploads_have_no_static_mounts() -> None:
     from starlette.routing import Mount
 
     from app.main import app
@@ -72,13 +72,13 @@ def test_public_storage_policy_is_explicit() -> None:
         route.path
         for route in app.routes
         if isinstance(route, Mount)
-        and route.path.startswith("/uploads")
+        and (
+            route.path == "/uploads"
+            or route.path.startswith("/uploads/")
+        )
     }
 
-    assert upload_mounts == {
-        "/uploads/avatars",
-        "/uploads/videos",
-    }
+    assert not upload_mounts
 
 
 @pytest.mark.parametrize(
@@ -125,23 +125,3 @@ def test_overlapping_storage_is_rejected(
         match="must not overlap public asset storage",
     ):
         settings.validate_for_runtime()
-
-
-def test_public_static_mounts_disable_symlink_following() -> None:
-    from starlette.routing import Mount
-    from starlette.staticfiles import StaticFiles
-
-    from app.main import app
-
-    mounts = [
-        route
-        for route in app.routes
-        if isinstance(route, Mount)
-        and route.path.startswith("/uploads/")
-    ]
-
-    assert len(mounts) == 2
-
-    for route in mounts:
-        assert isinstance(route.app, StaticFiles)
-        assert route.app.follow_symlink is False

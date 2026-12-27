@@ -49,6 +49,7 @@ async def get_or_create_privacy_preferences(
         return prefs
     prefs = SocialPrivacyPreference(
         student_id=student_id,
+        avatar_visibility="private",
         notification_preferences=dict(DEFAULT_NOTIFICATION_PREFS),
     )
     session.add(prefs)
@@ -66,6 +67,7 @@ def serialize_privacy_preferences(
     return SocialPrivacyPreferencesOut(
         student_id=prefs.student_id,
         profile_visibility=prefs.profile_visibility,  # type: ignore[arg-type]
+        avatar_visibility=prefs.avatar_visibility,  # type: ignore[arg-type]
         default_post_visibility=prefs.default_post_visibility,  # type: ignore[arg-type]
         connection_request_policy=prefs.connection_request_policy,  # type: ignore[arg-type]
         message_policy=prefs.message_policy,  # type: ignore[arg-type]
@@ -85,6 +87,8 @@ async def update_privacy_preferences(
     prefs = await get_or_create_privacy_preferences(session, student_id)
     if payload.profile_visibility is not None:
         prefs.profile_visibility = payload.profile_visibility
+    if payload.avatar_visibility is not None:
+        prefs.avatar_visibility = payload.avatar_visibility
     if payload.default_post_visibility is not None:
         prefs.default_post_visibility = payload.default_post_visibility
     if payload.connection_request_policy is not None:
@@ -114,6 +118,7 @@ async def update_privacy_preferences(
             entity_id=student_id,
             details={
                 "profile_visibility": prefs.profile_visibility,
+                "avatar_visibility": prefs.avatar_visibility,
                 "default_post_visibility": prefs.default_post_visibility,
                 "discoverable": prefs.discoverable,
             },
@@ -379,6 +384,50 @@ def can_view_full_profile(
             and viewer_university.strip().lower()
             == target_student.university.strip().lower()
         )
+    return True
+
+async def can_view_student_avatar(
+    session: AsyncSession,
+    *,
+    viewer: Student,
+    target: Student,
+) -> bool:
+    """Require both profile and avatar visibility permission."""
+
+    if viewer.id == target.id:
+        return True
+
+    if await is_blocked_between(
+        session, viewer.id, target.id
+    ):
+        return False
+
+    prefs = await session.scalar(
+        select(SocialPrivacyPreference).where(
+            SocialPrivacyPreference.student_id == target.id
+        )
+    )
+
+    if prefs is None:
+        return False
+
+    allowed_scopes = {"public", "connections"}
+
+    if (
+        prefs.profile_visibility not in allowed_scopes
+        or prefs.avatar_visibility not in allowed_scopes
+    ):
+        return False
+
+    if (
+        prefs.profile_visibility == "connections"
+        or prefs.avatar_visibility == "connections"
+    ):
+        connected_ids = await get_connected_user_ids(
+            session, viewer.id
+        )
+        return target.id in connected_ids
+
     return True
 
 
