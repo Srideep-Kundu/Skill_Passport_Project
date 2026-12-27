@@ -20,13 +20,12 @@ import {
   Users,
 } from "lucide-react";
 import { api } from "../../api/service";
-import { resolveApiAssetUrl } from "../../api/client";
+import { PrivateSocialAvatar } from "./PrivateSocialAvatar";
 import type {
   SocialComment,
   SocialPost,
   SocialReactionType,
 } from "../../api/types";
-import { getStudentInitials } from "../../navigation/studentNavigation";
 import { SocialAuthorizedMedia } from "./SocialAuthorizedMedia";
 
 const REACTIONS: Array<{ id: SocialReactionType; label: string; emoji: string }> = [
@@ -92,7 +91,6 @@ export function SocialPostCard({
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
 
   const isOwner = post.author.id === currentUserId;
-  const avatarSrc = resolveApiAssetUrl(post.author.profile_picture_url ?? null);
 
   async function toggleCommentsDrawer() {
     const next = !showComments;
@@ -328,11 +326,12 @@ export function SocialPostCard({
             onClick={() => onOpenProfile(post.author.id)}
             className="relative h-11 w-11 shrink-0 rounded-full border border-[var(--border)] overflow-hidden flex items-center justify-center bg-[var(--surface)] text-xs font-semibold text-[var(--text-primary)] cursor-pointer"
           >
-            {avatarSrc ? (
-              <img src={avatarSrc} alt={post.author.full_name} className="h-full w-full object-cover" />
-            ) : (
-              getStudentInitials(post.author.full_name)
-            )}
+            <PrivateSocialAvatar
+  accountId={post.author.id}
+  avatarReference={post.author.profile_picture_url}
+  fullName={post.author.full_name}
+  token={token}
+/>
           </button>
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">

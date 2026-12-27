@@ -11,9 +11,8 @@ import {
   X,
 } from "lucide-react";
 import { api } from "../../api/service";
-import { resolveApiAssetUrl } from "../../api/client";
+import { PrivateSocialAvatar } from "./PrivateSocialAvatar";
 import type { SocialNetworkOverview, SocialNetworkUser } from "../../api/types";
-import { getStudentInitials } from "../../navigation/studentNavigation";
 
 type NetworkTab =
   | "suggested"
@@ -131,7 +130,6 @@ export function SocialNetworkView({
   ];
 
   function renderUserCard(user: SocialNetworkUser) {
-    const avatarSrc = resolveApiAssetUrl(user.profile_picture_url ?? null);
     return (
       <div
         key={user.id}
@@ -144,11 +142,12 @@ export function SocialNetworkView({
               onClick={() => onOpenProfile(user.id)}
               className="relative h-12 w-12 shrink-0 rounded-full border border-[var(--border)] overflow-hidden flex items-center justify-center bg-[var(--surface)] text-sm font-semibold text-[var(--text-primary)] cursor-pointer"
             >
-              {avatarSrc ? (
-                <img src={avatarSrc} alt={user.full_name} className="h-full w-full object-cover" />
-              ) : (
-                getStudentInitials(user.full_name)
-              )}
+              <PrivateSocialAvatar
+  accountId={user.id}
+  avatarReference={user.profile_picture_url}
+  fullName={user.full_name}
+  token={token}
+/>
               {user.is_online && (
                 <span className="absolute bottom-0 right-0 h-3 w-3 rounded-full bg-emerald-500 ring-2 ring-[var(--bg2)]" />
               )}

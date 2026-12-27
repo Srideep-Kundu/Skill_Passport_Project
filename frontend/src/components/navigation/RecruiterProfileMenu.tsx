@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import { Building2, LogOut, Settings, User } from "lucide-react";
-import { resolveApiAssetUrl } from "../../api";
 import {
   getRecruiterInitials,
   RECRUITER_PROFILE_MENU_ITEMS,
@@ -44,7 +43,10 @@ export function RecruiterProfileMenu({
 
   const displayName = fullName?.trim() || companyName?.trim() || email;
   const initials = getRecruiterInitials(displayName);
-  const resolvedAvatarUrl = !avatarLoadError ? resolveApiAssetUrl(profilePictureUrl) : null;
+  const resolvedAvatarUrl =
+    !avatarLoadError && profilePictureUrl?.startsWith("blob:")
+      ? profilePictureUrl
+      : null;
   const isProfileActive = activeProfileItemId !== null;
 
   useEffect(() => {

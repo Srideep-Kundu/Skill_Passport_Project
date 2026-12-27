@@ -81,13 +81,33 @@ describe("StudentHeader navigation architecture", () => {
   });
 
   it("renders uploaded profile picture image in standalone circular avatar without name inside button", () => {
-    renderHeader("overview", false, vi.fn(), vi.fn(), "Maya Rivera", "/uploads/avatars/maya.png");
+    renderHeader("overview", false, vi.fn(), vi.fn(), "Maya Rivera", "blob:private-avatar-fixture");
 
     expect(screen.getByText("Hi, Maya Rivera")).toBeInTheDocument();
     const profileTrigger = screen.getByRole("button", { name: "Student profile menu" });
     const avatarImg = within(profileTrigger).getByRole("img", { name: "Maya Rivera" });
-    expect(avatarImg).toHaveAttribute("src", expect.stringContaining("/uploads/avatars/maya.png"));
+    expect(avatarImg).toHaveAttribute("src", "blob:private-avatar-fixture");
     expect(profileTrigger).not.toHaveTextContent("Maya Rivera");
+  });
+
+  it("does not render a raw private upload path", () => {
+    renderHeader(
+      "overview",
+      false,
+      vi.fn(),
+      vi.fn(),
+      "Maya Rivera",
+      "/uploads/avatars/maya.png",
+    );
+
+    const trigger = screen.getByRole("button", {
+      name: "Student profile menu",
+    });
+
+    expect(within(trigger).queryByRole("img"))
+      .not.toBeInTheDocument();
+
+    expect(trigger).toHaveTextContent("MR");
   });
 
   it("renders SecondaryNavigationBar with only Upskill tabs and highlights active tab outside header", () => {

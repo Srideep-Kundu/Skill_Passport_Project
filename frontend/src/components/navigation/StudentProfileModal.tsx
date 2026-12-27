@@ -1,3 +1,4 @@
+import { usePrivateAvatar } from "../../hooks/usePrivateAvatar";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
@@ -19,7 +20,6 @@ import {
   ApiError,
   api,
   errorMessage,
-  resolveApiAssetUrl,
   type AuthenticatedUser,
   type CandidateProfile,
   type Passport,
@@ -128,7 +128,13 @@ export function StudentProfileModal({
 
   const displayName = userProfile?.full_name?.trim() || email;
   const initials = getStudentInitials(userProfile?.full_name?.trim() || email);
-  const resolvedAvatarUrl = !avatarLoadError ? resolveApiAssetUrl(userProfile?.profile_picture_url) : null;
+  const privateAvatarUrl = usePrivateAvatar(
+    open ? userProfile?.profile_picture_url : null,
+    token,
+  );
+  const resolvedAvatarUrl = !avatarLoadError
+    ? privateAvatarUrl
+    : null;
 
   useEffect(() => {
     setAvatarLoadError(false);

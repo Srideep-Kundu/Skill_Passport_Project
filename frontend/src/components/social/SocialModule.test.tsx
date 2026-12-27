@@ -307,6 +307,7 @@ describe("Social Networking Module UI", () => {
     const prefs: SocialPrivacyPreferences = {
       student_id: "student-1",
       profile_visibility: "public",
+      avatar_visibility: "private",
       default_post_visibility: "public",
       connection_request_policy: "everyone",
       message_policy: "message_requests",
@@ -322,6 +323,12 @@ describe("Social Networking Module UI", () => {
     vi.spyOn(api, "getSocialBlockedUsers").mockResolvedValue([
       { student_id: "blk-1", full_name: "Blocked Student", blocked_at: "2026-12-26T00:00:00Z" },
     ]);
+    const updatePrivacySpy = vi
+      .spyOn(api, "updateSocialPrivacy")
+      .mockResolvedValue({
+        ...prefs,
+        avatar_visibility: "connections",
+      });
     const unblockSpy = vi.spyOn(api, "unblockSocialUser").mockResolvedValue(undefined);
 
     render(
@@ -333,6 +340,24 @@ describe("Social Networking Module UI", () => {
 
     await waitFor(() => {
       expect(screen.getByText("Blocked Student")).toBeInTheDocument();
+    });
+
+    const avatarVisibility = screen.getByRole("combobox", {
+      name: /Profile Picture Visibility/i,
+    });
+
+    expect(avatarVisibility).toHaveValue("private");
+
+    fireEvent.change(avatarVisibility, {
+      target: { value: "connections" },
+    });
+
+    await waitFor(() => {
+      expect(updatePrivacySpy).toHaveBeenCalledWith(
+        { avatar_visibility: "connections" },
+        "tok",
+      );
+      expect(avatarVisibility).toHaveValue("connections");
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Social notifications" }));

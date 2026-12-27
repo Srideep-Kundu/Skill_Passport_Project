@@ -11,8 +11,7 @@ import {
 } from "lucide-react";
 import { api } from "../../api/service";
 import type { SocialPublicProfile } from "../../api/types";
-import { resolveApiAssetUrl } from "../../api/client";
-import { getStudentInitials } from "../../navigation/studentNavigation";
+import { PrivateSocialAvatar } from "./PrivateSocialAvatar";
 
 interface SocialProfileViewerModalProps {
   studentId: string | null;
@@ -60,7 +59,6 @@ export function SocialProfileViewerModal({
 
   if (!studentId) return null;
 
-  const avatarSrc = resolveApiAssetUrl(profile?.profile_picture_url ?? null);
 
   async function handleConnect() {
     if (!profile || busy) return;
@@ -158,15 +156,12 @@ export function SocialProfileViewerModal({
           <>
             <div className="flex flex-col sm:flex-row sm:items-center gap-4 border-b border-[var(--border)] pb-4">
               <div className="relative h-16 w-16 shrink-0 rounded-full border border-[var(--border)] overflow-hidden flex items-center justify-center bg-[var(--surface)] font-semibold text-lg text-[var(--text-primary)]">
-                {avatarSrc ? (
-                  <img
-                    src={avatarSrc}
-                    alt={profile.full_name}
-                    className="h-full w-full object-cover"
-                  />
-                ) : (
-                  getStudentInitials(profile.full_name)
-                )}
+                <PrivateSocialAvatar
+  accountId={profile.id}
+  avatarReference={profile.profile_picture_url}
+  fullName={profile.full_name}
+  token={token}
+/>
                 {profile.is_online && (
                   <span
                     className="absolute bottom-0.5 right-0.5 h-3.5 w-3.5 rounded-full bg-emerald-500 ring-2 ring-[var(--bg2)]"

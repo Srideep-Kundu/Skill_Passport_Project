@@ -1,3 +1,5 @@
+import { classifyLectureMedia } from "../api/privateMedia";
+import { PrivateLecturePlayer } from "../components/PrivateLecturePlayer";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   GraduationCap,
@@ -3722,6 +3724,13 @@ export function AcademicianDashboard({ token, activeTab: propTab, onTabChange }:
             </div>
 
             <div className="relative aspect-video w-full bg-black">
+              {classifyLectureMedia(activePreviewVideo.video_url) !== "external" ? (
+                <PrivateLecturePlayer
+                  key={activePreviewVideo.video_url}
+                  reference={activePreviewVideo.video_url}
+                  token={token}
+                />
+              ) : (
               <iframe
                 src={getEmbedUrl(activePreviewVideo.video_url)}
                 title={activePreviewVideo.title}
@@ -3729,6 +3738,7 @@ export function AcademicianDashboard({ token, activeTab: propTab, onTabChange }:
                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                 allowFullScreen
               />
+              )}
             </div>
 
             <div className="p-5 space-y-3">

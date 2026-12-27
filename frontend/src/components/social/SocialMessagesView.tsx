@@ -17,13 +17,12 @@ import {
   X,
 } from "lucide-react";
 import { api } from "../../api/service";
-import { resolveApiAssetUrl } from "../../api/client";
+import { PrivateSocialAvatar } from "./PrivateSocialAvatar";
 import type {
   SocialConversation,
   SocialMediaAttachment,
   SocialMessage,
 } from "../../api/types";
-import { getStudentInitials } from "../../navigation/studentNavigation";
 import { socialSocket } from "../../services/socialSocket";
 import { SocialAuthorizedMedia } from "./SocialAuthorizedMedia";
 
@@ -373,7 +372,6 @@ export function SocialMessagesView({
             </div>
           ) : (
             filteredConversations.map((conv) => {
-              const avatarSrc = resolveApiAssetUrl(conv.peer.profile_picture_url ?? null);
               const isSelected = conv.id === activeConvId;
               return (
                 <button
@@ -388,11 +386,12 @@ export function SocialMessagesView({
                   }`}
                 >
                   <div className="relative h-10 w-10 shrink-0 rounded-full border border-[var(--border)] overflow-hidden flex items-center justify-center bg-[var(--surface)] text-xs font-semibold text-[var(--text-primary)]">
-                    {avatarSrc ? (
-                      <img src={avatarSrc} alt={conv.peer.full_name} className="h-full w-full object-cover" />
-                    ) : (
-                      getStudentInitials(conv.peer.full_name)
-                    )}
+                    <PrivateSocialAvatar
+  accountId={conv.peer.id}
+  avatarReference={conv.peer.profile_picture_url}
+  fullName={conv.peer.full_name}
+  token={token}
+/>
                     {conv.peer.is_online && (
                       <span className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full bg-emerald-500 ring-2 ring-[var(--bg2)]" />
                     )}
