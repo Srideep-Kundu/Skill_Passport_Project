@@ -12,14 +12,15 @@ Full Phase 1 and Phase 2 Lifecycle Management:
 - Verifiable Outcomes, Completion Records, and History
 - Industry Review & Recruiter Collaboration
 """
-import asyncio
+import logging
 import re
-import uuid
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TypedDict
+from typing import BinaryIO, TypedDict
 from uuid import UUID
 
+from fastapi import HTTPException, status
+from fastapi.responses import FileResponse
 from sqlalchemy import String, cast, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -39,6 +40,7 @@ from app.models import (
     InstitutionInterventionPlan,
     ProjectApplication,
     SavedFacultyOpportunity,
+    Student,
 )
 from app.schemas.contracts import (
     CollaborationWorkspaceResponse,
@@ -65,6 +67,21 @@ from app.schemas.contracts import (
     WorkspaceTaskCreate,
     WorkspaceTaskUpdate,
 )
+from app.services.private_media_service import (
+    private_media_response,
+    resolve_private_file,
+)
+from app.services.private_upload_service import stage_private_upload_async
+from app.services.private_video_validation import (
+    VideoValidationUnavailableError,
+    generate_video_storage_key,
+)
+from app.services.private_video_validator_client import (
+    VideoValidatorTransport,
+    validate_private_video,
+)
+
+logger = logging.getLogger(__name__)
 
 # ============================================================================
 # 1. Faculty Passport
@@ -1671,7 +1688,11 @@ def _to_faculty_video_response(v: FacultyVideo) -> FacultyVideoResponse:
         faculty_designation=v.faculty_designation,
         title=v.title,
         description=v.description,
-        video_url=v.video_url,
+        video_url=(
+            f"/learning/faculty-videos/{v.id}/media"
+            if v.storage_key is not None
+            else v.video_url
+        ),
         thumbnail_url=v.thumbnail_url,
         duration_minutes=v.duration_minutes,
         subject=v.subject,
@@ -1814,7 +1835,7 @@ async def record_video_view(
     video_id: UUID,
 ) -> int:
     video = await session.get(FacultyVideo, video_id)
-    if not video:
+    if not video or not video.is_published:
         raise ValueError("Video not found")
     video.views_count += 1
     await session.commit()
@@ -1824,7 +1845,8 @@ async def record_video_view(
 async def upload_faculty_video_file(
     session: AsyncSession,
     faculty_id: UUID,
-    file_bytes: bytes,
+    source: BinaryIO,
+    max_upload_bytes: int,
     original_filename: str,
     title: str,
     description: str = "",
@@ -1833,6 +1855,8 @@ async def upload_faculty_video_file(
     duration_minutes: int = 30,
     skills_covered: list[str] | None = None,
     notes_markdown: str | None = None,
+    min_free_bytes: int = 0,
+    validator_transport: VideoValidatorTransport | None = None,
 ) -> FacultyVideoResponse:
     faculty = await session.get(Academician, faculty_id)
     if not faculty:
@@ -1841,31 +1865,148 @@ async def upload_faculty_video_file(
     uploads_dir = Path("/app/uploads/videos") if Path("/app/uploads").exists() else Path("./uploads/videos")
     uploads_dir.mkdir(parents=True, exist_ok=True)
 
-    safe_name = f"{uuid.uuid4().hex}_{Path(original_filename).name}"
-    file_path = uploads_dir / safe_name
-    await asyncio.to_thread(file_path.write_bytes, file_bytes)
-
-    video_url = f"/uploads/videos/{safe_name}"
-
-    video = FacultyVideo(
-        faculty_id=faculty.id,
-        faculty_name=faculty.full_name,
-        faculty_institution=faculty.institution_name,
-        faculty_designation=f"{faculty.designation}, {faculty.department}" if faculty.department else faculty.designation,
-        title=title,
-        description=description,
-        video_url=video_url,
-        thumbnail_url=None,
-        duration_minutes=duration_minutes,
-        subject=subject,
-        department=department or faculty.department,
-        skills_covered=skills_covered or [],
-        notes_markdown=notes_markdown,
-        is_published=True,
+    safe_name = ""
+    file_path: Path | None = None
+    staged = await stage_private_upload_async(
+        source,
+        uploads_dir,
+        max_bytes=max_upload_bytes,
+        min_free_bytes=min_free_bytes,
     )
-    session.add(video)
-    await session.commit()
-    await session.refresh(video)
-    return _to_faculty_video_response(video)
+
+    finalized = False
+    commit_attempted = False
+    committed = False
+
+    try:
+        if validator_transport is None:
+            raise VideoValidationUnavailableError(
+                "Video validation service unavailable"
+            )
+
+        media_format = await validate_private_video(
+            staged.path,
+            transport=validator_transport,
+        )
+
+        safe_name = generate_video_storage_key(media_format)
+        file_path = uploads_dir / safe_name
+
+        file_path.hardlink_to(staged.path)
+        finalized = True
+        staged.path.unlink()
+
+        video_url = f"/uploads/videos/{safe_name}"
+
+        video = FacultyVideo(
+            faculty_id=faculty.id,
+            faculty_name=faculty.full_name,
+            faculty_institution=faculty.institution_name,
+            faculty_designation=f"{faculty.designation}, {faculty.department}" if faculty.department else faculty.designation,
+            title=title,
+            description=description,
+            video_url=video_url,
+            storage_key=safe_name,
+            thumbnail_url=None,
+            duration_minutes=duration_minutes,
+            subject=subject,
+            department=department or faculty.department,
+            skills_covered=skills_covered or [],
+            notes_markdown=notes_markdown,
+            is_published=True,
+        )
+        session.add(video)
+
+        await session.flush()
+
+        commit_attempted = True
+        await session.commit()
+        committed = True
+
+        await session.refresh(video)
+
+        return _to_faculty_video_response(video)
+
+    finally:
+        try:
+            staged.path.unlink(missing_ok=True)
+        except OSError:
+            logger.exception(
+                "Failed to remove staged faculty video"
+            )
+
+        if finalized and not commit_attempted and file_path is not None:
+            try:
+                file_path.unlink(missing_ok=True)
+            except OSError:
+                logger.exception(
+                    "Failed to remove uncommitted faculty video"
+                )
+
+        if commit_attempted and not committed:
+            logger.warning(
+                "Faculty video commit outcome uncertain; "
+                "retaining storage key %s for reconciliation",
+                safe_name,
+            )
 
 
+
+
+async def get_private_faculty_video(
+    session: AsyncSession,
+    video_id: UUID,
+    principal: object,
+) -> FileResponse:
+    """Resolve a server-managed lecture after authorization."""
+
+    def unavailable() -> HTTPException:
+        return HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Media not available",
+        )
+
+    video = await session.get(FacultyVideo, video_id)
+
+    if video is None:
+        raise unavailable()
+
+    if isinstance(principal, Student):
+        if not video.is_published:
+            raise unavailable()
+    elif isinstance(principal, Academician):
+        if video.faculty_id != principal.id:
+            raise unavailable()
+    else:
+        raise unavailable()
+
+    if not video.storage_key:
+        raise unavailable()
+
+    media_types = {
+        ".mp4": "video/mp4",
+        ".webm": "video/webm",
+    }
+
+    media_type = media_types.get(
+        Path(video.storage_key).suffix.lower()
+    )
+
+    if media_type is None:
+        raise unavailable()
+
+    uploads_dir = (
+        Path("/app/uploads/videos")
+        if Path("/app/uploads").exists()
+        else Path("./uploads/videos")
+    )
+
+    file_path = resolve_private_file(
+        uploads_dir,
+        video.storage_key,
+    )
+
+    return private_media_response(
+        file_path,
+        media_type,
+    )

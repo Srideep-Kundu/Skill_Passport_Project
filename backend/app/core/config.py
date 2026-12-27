@@ -566,6 +566,27 @@ class Settings(BaseSettings):
             "SOCIAL_MEDIA_MAX_VIDEO_BYTES",
         ),
     )
+
+    faculty_video_max_upload_bytes: int = Field(
+        default=100 * 1024 * 1024,
+        ge=1,
+        le=200 * 1024 * 1024,
+        validation_alias=AliasChoices(
+            "SKILL_PASSPORT_FACULTY_VIDEO_MAX_UPLOAD_BYTES",
+            "FACULTY_VIDEO_MAX_UPLOAD_BYTES",
+        ),
+    )
+
+    faculty_video_min_free_disk_bytes: int = Field(
+        default=200 * 1024 * 1024,
+        ge=0,
+        le=10 * 1024 * 1024 * 1024,
+        validation_alias=AliasChoices(
+            "SKILL_PASSPORT_FACULTY_VIDEO_MIN_FREE_DISK_BYTES",
+            "FACULTY_VIDEO_MIN_FREE_DISK_BYTES",
+        ),
+    )
+
     social_media_max_doc_bytes: int = Field(
         default=15 * 1024 * 1024,
         ge=1,
@@ -726,7 +747,41 @@ class Settings(BaseSettings):
             return [k.strip() for k in value.split(",") if k.strip()]
         return value
 
+
+    def validate_storage_isolation(self) -> None:
+        """Prevent private storage from overlapping public asset storage."""
+        uploads_root = (
+            Path("/app/uploads")
+            if Path("/app/uploads").exists()
+            else Path("./uploads")
+        ).resolve()
+
+        public_roots = (
+            (uploads_root / "avatars").resolve(),
+            (uploads_root / "videos").resolve(),
+        )
+
+        private_roots = {
+            "RESUME_STORAGE_DIR": self.resume_storage_dir.resolve(),
+            "LINKEDIN_STORAGE_DIR": self.linkedin_storage_dir.resolve(),
+            "SOCIAL_MEDIA_STORAGE_DIR": self.social_media_storage_dir.resolve(),
+        }
+
+        for name, private_root in private_roots.items():
+            for public_root in public_roots:
+                if (
+                    private_root == public_root
+                    or private_root.is_relative_to(public_root)
+                    or public_root.is_relative_to(private_root)
+                ):
+                    raise RuntimeError(
+                        f"{name} must not overlap public asset storage"
+                    )
+
+
     def validate_for_runtime(self) -> None:
+        self.validate_storage_isolation()
+
         if self.environment != "production":
             return
         if (

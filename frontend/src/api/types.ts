@@ -2199,6 +2199,7 @@ export type SocialReactionType = "appreciate" | "celebrate" | "insightful" | "su
 export interface SocialPrivacyPreferences {
   student_id: string;
   profile_visibility: SocialVisibility;
+  avatar_visibility: SocialVisibility;
   default_post_visibility: SocialVisibility;
   connection_request_policy: SocialConnectionPolicy;
   message_policy: SocialMessagePolicy;
@@ -2211,6 +2212,7 @@ export interface SocialPrivacyPreferences {
 
 export interface SocialPrivacyPreferencesUpdate {
   profile_visibility?: SocialVisibility;
+  avatar_visibility?: SocialVisibility;
   default_post_visibility?: SocialVisibility;
   connection_request_policy?: SocialConnectionPolicy;
   message_policy?: SocialMessagePolicy;

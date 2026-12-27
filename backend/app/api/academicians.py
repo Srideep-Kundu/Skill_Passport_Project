@@ -1,5 +1,7 @@
 """API Router for Academician & Faculty Ecosystem (Passport, Applications, Workspaces, Events, Advising)."""
+import os
 from datetime import datetime
+from pathlib import Path
 from typing import Annotated
 from uuid import UUID
 
@@ -15,6 +17,7 @@ from fastapi import (
 )
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.core.db import get_session
 from app.core.security import current_principal, require_role
 from app.models import Academician, Recruiter
@@ -54,8 +57,42 @@ from app.schemas.contracts import (
 )
 from app.services import academician_service, training_planner_service
 from app.services import faculty_recruitment_service as recruit_svc
+from app.services.private_upload_service import (
+    EmptyUploadError,
+    InsufficientStorageError,
+    UploadTooLargeError,
+)
+from app.services.private_video_validation import (
+    UnsupportedVideoFormatError,
+    VideoValidationUnavailableError,
+)
+from app.services.private_video_validator_client import (
+    UnixSocketValidatorTransport,
+    VideoValidatorTransport,
+)
 
 router = APIRouter(prefix="/academician", tags=["academician"])
+
+
+def get_faculty_video_validator() -> VideoValidatorTransport | None:
+    """Resolve the configured private validator transport."""
+
+    socket_path = os.environ.get(
+        "SKILL_PASSPORT_VIDEO_VALIDATOR_SOCKET"
+    )
+
+    if not socket_path:
+        return None
+
+    path = Path(socket_path)
+
+    if not path.is_absolute():
+        return None
+
+    return UnixSocketValidatorTransport(
+        socket_path=path,
+    )
+
 
 
 # ============================================================================
@@ -530,6 +567,10 @@ async def upload_faculty_video(
     title: Annotated[str, Form()],
     faculty: Annotated[Academician, Depends(require_role("academician"))],
     session: Annotated[AsyncSession, Depends(get_session)],
+    validator_transport: Annotated[
+        VideoValidatorTransport | None,
+        Depends(get_faculty_video_validator),
+    ],
     description: Annotated[str, Form()] = "",
     subject: Annotated[str, Form()] = "General",
     department: Annotated[str, Form()] = "",
@@ -540,9 +581,9 @@ async def upload_faculty_video(
     if not file.filename:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "No file provided")
 
-    file_bytes = await file.read()
-    if len(file_bytes) == 0:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "File is empty")
+    settings = get_settings()
+    max_upload_bytes = settings.faculty_video_max_upload_bytes
+    min_free_bytes = settings.faculty_video_min_free_disk_bytes
 
     skills_list = [s.strip() for s in skills_covered.split(",") if s.strip()] if skills_covered else []
 
@@ -550,7 +591,10 @@ async def upload_faculty_video(
         return await academician_service.upload_faculty_video_file(
             session=session,
             faculty_id=faculty.id,
-            file_bytes=file_bytes,
+            source=file.file,
+            max_upload_bytes=max_upload_bytes,
+            min_free_bytes=min_free_bytes,
+            validator_transport=validator_transport,
             original_filename=file.filename,
             title=title,
             description=description,
@@ -560,6 +604,31 @@ async def upload_faculty_video(
             skills_covered=skills_list,
             notes_markdown=notes_markdown,
         )
+    except UnsupportedVideoFormatError as exc:
+        raise HTTPException(
+            status_code=415,
+            detail="Unsupported video format.",
+        ) from exc
+    except VideoValidationUnavailableError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Video validation service unavailable.",
+        ) from exc
+    except EmptyUploadError as exc:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "File is empty",
+        ) from exc
+    except InsufficientStorageError as exc:
+        raise HTTPException(
+            status_code=507,
+            detail="Insufficient storage capacity.",
+        ) from exc
+    except UploadTooLargeError as exc:
+        raise HTTPException(
+            status_code=413,
+            detail="Faculty video exceeds the maximum allowed upload size.",
+        ) from exc
     except ValueError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
 

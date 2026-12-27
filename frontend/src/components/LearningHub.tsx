@@ -1,3 +1,5 @@
+import { classifyLectureMedia } from "../api/privateMedia";
+import { PrivateLecturePlayer } from "./PrivateLecturePlayer";
 import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -668,9 +670,15 @@ export function LearningHub({ token, onCourseCompleted }: Props) {
 
             {/* Video Frame */}
             <div className="relative aspect-video w-full bg-[#000000] flex items-center justify-center">
-              {activePlayingVideo.video_url.startsWith("/uploads/") || activePlayingVideo.video_url.match(/\.(mp4|webm|ogg|mov|mkv)$/i) ? (
+              {classifyLectureMedia(activePlayingVideo.video_url) !== "external" ? (
+                <PrivateLecturePlayer
+                  key={activePlayingVideo.video_url}
+                  reference={activePlayingVideo.video_url}
+                  token={token}
+                />
+              ) : activePlayingVideo.video_url.match(/\.(mp4|webm|ogg|mov|mkv)$/i) ? (
                 <video
-                  src={activePlayingVideo.video_url.startsWith("/uploads/") ? `${import.meta.env.VITE_API_BASE_URL || "http://localhost:8000"}${activePlayingVideo.video_url}` : activePlayingVideo.video_url}
+                  src={activePlayingVideo.video_url}
                   controls
                   autoPlay
                   className="w-full h-full object-contain"

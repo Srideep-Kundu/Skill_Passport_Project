@@ -82,6 +82,32 @@ export function SocialPrivacySettingsPanel({ token }: SocialPrivacySettingsPanel
           </label>
 
           <label className="space-y-1.5">
+            <span className="block font-medium text-[var(--text-primary)]">
+              Profile Picture Visibility
+            </span>
+            <select
+              disabled={saving}
+              value={prefs.avatar_visibility ?? "private"}
+              onChange={(e) =>
+                void updatePref({
+                  avatar_visibility: e.target.value as SocialPrivacyPreferences["avatar_visibility"],
+                })
+              }
+              className="lumina-elevated w-full rounded-lg border border-[var(--border)] px-3 py-2 text-xs text-[var(--text-primary)]"
+            >
+              <option value="private">Private (Only Me)</option>
+              <option value="connections">Connections Only</option>
+              <option value="public">Authenticated Student Network</option>
+              <option value="institution" disabled>
+                Same Institution (Verification Required)
+              </option>
+            </select>
+            <span className="block text-[var(--text-secondary)]">
+              Profile visibility restrictions also apply.
+            </span>
+          </label>
+
+          <label className="space-y-1.5">
             <span className="block font-medium text-[var(--text-primary)]">Default Post Audience</span>
             <select
               disabled={saving}

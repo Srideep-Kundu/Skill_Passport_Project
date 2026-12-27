@@ -24,6 +24,59 @@ The `0002_matching_role_privileges` migration creates `skill_passport_matcher`, 
 
 Import the repository and set `frontend` as the Vercel root directory. Build with `npm run build` and publish `dist`. Set `VITE_API_BASE_URL` to the Render API HTTPS URL, `VITE_GOOGLE_CLIENT_ID` to the public OAuth client ID, and `VITE_DEMO_MODE=false`. Redeploy after changing any Vite variable because it is embedded at build time. Add the final Vercel HTTPS origin to Render `CORS_ORIGINS`. Do not put server secrets in `VITE_*` variables.
 
+## Private media deployment requirements
+
+The private media implementation removes direct public upload
+serving. Avatar and faculty media retrieval require application
+authorization.
+
+Faculty video uploads additionally require an isolated media
+validation service.
+
+### Local validation
+
+The isolated validator is defined in compose.validator.yaml and
+backend/Dockerfile.validator.
+
+The backend must be configured with
+SKILL_PASSPORT_VIDEO_VALIDATOR_SOCKET pointing to its authorized
+Unix socket.
+
+The validator must not receive application database credentials,
+JWT secrets, provider credentials, or the application upload volume.
+
+### Production release gate
+
+The current Render Blueprint does not provision a compatible
+isolated validator transport.
+
+Production deployment of the private media changes requires:
+
+- An independently isolated validator service.
+- Authenticated and encrypted service communication.
+- Bounded transfer sizes, execution time, and resource usage.
+- Verified service availability and recovery procedures.
+- Historical media inventory and ownership reconciliation.
+- Coordinated backend and frontend rollout.
+- Independent security review and approval.
+
+Missing or unavailable validation must continue to reject new
+faculty video uploads safely.
+
+Do not restore public upload mounts or bypass media validation
+to resolve deployment incompatibility.
+
+### Storage capacity
+
+The current Render upload disk is configured as 1 GB.
+
+Faculty video uploads, avatars, resumes, and other stored evidence
+share this capacity.
+
+Review actual storage utilization and approved upload limits before
+production rollout. Private object storage should be evaluated for
+long-term media capacity and horizontal scaling.
+
 ## Release checks
 
 1. Run the CI workflow and `docker compose --env-file .env.example config --quiet`.

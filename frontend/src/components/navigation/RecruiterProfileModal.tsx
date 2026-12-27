@@ -1,3 +1,4 @@
+import { usePrivateAvatar } from "../../hooks/usePrivateAvatar";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
@@ -15,7 +16,6 @@ import {
   ApiError,
   api,
   errorMessage,
-  resolveApiAssetUrl,
   type AuthenticatedUser,
   type RecruiterAnalyticsOverview,
 } from "../../api";
@@ -74,7 +74,13 @@ export function RecruiterProfileModal({
 
   const displayName = userProfile?.full_name?.trim() || userProfile?.company_name?.trim() || email;
   const initials = getRecruiterInitials(displayName);
-  const resolvedAvatarUrl = !avatarLoadError ? resolveApiAssetUrl(userProfile?.profile_picture_url) : null;
+  const privateAvatarUrl = usePrivateAvatar(
+    open ? userProfile?.profile_picture_url : null,
+    token,
+  );
+  const resolvedAvatarUrl = !avatarLoadError
+    ? privateAvatarUrl
+    : null;
 
   useEffect(() => {
     setAvatarLoadError(false);

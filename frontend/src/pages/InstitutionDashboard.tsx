@@ -1,3 +1,5 @@
+import { classifyLectureMedia } from "../api/privateMedia";
+import { PrivateLecturePlayer } from "../components/PrivateLecturePlayer";
 import { useCallback, useEffect, useState } from "react";
 import {
   Building2,
@@ -2918,7 +2920,13 @@ export function InstitutionDashboard({ token, activeTab: propTab, onTabChange }:
 
                 {/* Video Player */}
                 <div className="aspect-video w-full bg-black rounded-sm overflow-hidden flex items-center justify-center">
-                  {getEmbedVideoUrl(selectedPreviewVideo.video_url) ? (
+                  {classifyLectureMedia(selectedPreviewVideo.video_url) !== "external" ? (
+                    <PrivateLecturePlayer
+                      key={selectedPreviewVideo.video_url}
+                  reference={selectedPreviewVideo.video_url}
+                  token={token}
+                    />
+                  ) : getEmbedVideoUrl(selectedPreviewVideo.video_url) ? (
                     <iframe
                       src={getEmbedVideoUrl(selectedPreviewVideo.video_url)!}
                       title={selectedPreviewVideo.title}
@@ -2926,7 +2934,7 @@ export function InstitutionDashboard({ token, activeTab: propTab, onTabChange }:
                       allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                       allowFullScreen
                     />
-                  ) : selectedPreviewVideo.video_url.endsWith(".mp4") || selectedPreviewVideo.video_url.startsWith("/uploads/") ? (
+                  ) : selectedPreviewVideo.video_url.endsWith(".mp4") ? (
                     <video
                       src={selectedPreviewVideo.video_url}
                       controls

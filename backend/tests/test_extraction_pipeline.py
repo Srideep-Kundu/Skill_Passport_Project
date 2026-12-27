@@ -633,3 +633,55 @@ async def test_worker_isolates_failed_job(monkeypatch: pytest.MonkeyPatch) -> No
 
     monkeypatch.setattr(extraction_worker, "process_evidence_job", fail_job)
     await extraction_worker.process_queue_item(b"00000000-0000-0000-0000-000000000001")
+
+
+@pytest.mark.asyncio
+async def test_redis_enqueue_does_not_start_local_processing(
+    monkeypatch: pytest.MonkeyPatch,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    monkeypatch.setattr(
+        extraction_service,
+        "get_settings",
+        lambda: settings(redis_url="redis://test"),
+    )
+    monkeypatch.setattr(
+        extraction_service,
+        "Redis",
+        RecordingRedis,
+    )
+    RecordingRedis.calls = []
+
+    local_calls: list[UUID] = []
+
+    async def record_local_processing(
+        evidence_id: UUID,
+    ) -> str:
+        local_calls.append(evidence_id)
+        return "ignored"
+
+    monkeypatch.setattr(
+        extraction_service,
+        "process_evidence_job",
+        record_local_processing,
+    )
+
+    async with session_factory() as session:
+        evidence, _ = await evidence_with_job(session)
+
+        assert await extraction_service.enqueue_extraction(
+            session, evidence.id
+        )
+
+        job = (
+            await session.scalars(
+                select(ExtractionJob).where(
+                    ExtractionJob.evidence_id == evidence.id
+                )
+            )
+        ).one()
+
+        assert job.status is ExtractionJobStatus.queued
+
+    assert len(RecordingRedis.calls) == 1
+    assert local_calls == []

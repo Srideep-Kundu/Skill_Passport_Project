@@ -66,6 +66,7 @@ def validate_safe_http_url(url: str | None) -> str | None:
 class SocialPrivacyPreferencesOut(APIModel):
     student_id: uuid.UUID
     profile_visibility: VisibilityScope
+    avatar_visibility: VisibilityScope
     default_post_visibility: VisibilityScope
     connection_request_policy: ConnectionPolicy
     message_policy: MessagePolicy
@@ -78,6 +79,7 @@ class SocialPrivacyPreferencesOut(APIModel):
 
 class SocialPrivacyPreferencesUpdate(APIModel):
     profile_visibility: VisibilityScope | None = None
+    avatar_visibility: VisibilityScope | None = None
     default_post_visibility: VisibilityScope | None = None
     connection_request_policy: ConnectionPolicy | None = None
     message_policy: MessagePolicy | None = None

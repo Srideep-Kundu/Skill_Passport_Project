@@ -705,7 +705,7 @@ async def get_public_profile(
         return SocialPublicProfileOut(
             id=target.id,
             full_name=target.full_name,
-            profile_picture_url=target.profile_picture_url,
+            profile_picture_url=None,
             profile_visibility=target_prefs.profile_visibility,  # type: ignore[arg-type]
             university=target.university if target_prefs.profile_visibility != "private" else None,
             headline=headline if target_prefs.profile_visibility != "private" else None,

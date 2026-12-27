@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import { Award, FileText, LogOut, Settings, User } from "lucide-react";
-import { resolveApiAssetUrl } from "../../api";
 import {
   getStudentInitials,
   STUDENT_PROFILE_MENU_ITEMS,
@@ -43,7 +42,10 @@ export function StudentProfileMenu({
 
   const displayName = fullName?.trim() || email;
   const initials = getStudentInitials(fullName?.trim() || email);
-  const resolvedAvatarUrl = !avatarLoadError ? resolveApiAssetUrl(profilePictureUrl) : null;
+  const resolvedAvatarUrl =
+    !avatarLoadError && profilePictureUrl?.startsWith("blob:")
+      ? profilePictureUrl
+      : null;
   const isProfileActive = activeProfileItemId !== null;
 
   useEffect(() => {

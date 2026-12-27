@@ -9,7 +9,6 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
-from fastapi.staticfiles import StaticFiles
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
 from sqlalchemy import text
@@ -121,12 +120,22 @@ app.include_router(documents.router)
 app.include_router(achievements.router)
 app.include_router(recruiter_analytics.router)
 
-uploads_dir = Path("/app/uploads") if Path("/app/uploads").exists() else Path("./uploads")
+
+# Initialize upload storage without exposing private files.
+uploads_dir = (
+    Path("/app/uploads")
+    if Path("/app/uploads").exists()
+    else Path("./uploads")
+)
 uploads_dir.mkdir(parents=True, exist_ok=True)
-(uploads_dir / "videos").mkdir(parents=True, exist_ok=True)
-(uploads_dir / "avatars").mkdir(parents=True, exist_ok=True)
-(uploads_dir / "social_media").mkdir(parents=True, exist_ok=True)
-app.mount("/uploads", StaticFiles(directory=str(uploads_dir)), name="uploads")
+
+for category in ("videos", "avatars", "social_media"):
+    (uploads_dir / category).mkdir(parents=True, exist_ok=True)
+
+# Expose only explicitly approved public asset directories.
+# Private uploads must use authorized API endpoints.
+
+
 app.include_router(automation_policies.router)
 app.include_router(automation_policies.queue_router)
 app.include_router(job_discoveries.router)

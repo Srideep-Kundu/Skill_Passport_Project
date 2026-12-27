@@ -1,3 +1,4 @@
+import { usePrivateAvatar } from "./hooks/usePrivateAvatar";
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import { Toaster } from "sonner";
@@ -123,6 +124,10 @@ export function App() {
     justLoggedIn,
     completePostLoginTransition,
   } = useAuth();
+  const privateAvatarUrl = usePrivateAvatar(
+    userProfile?.profile_picture_url,
+    session?.access_token,
+  );
   const prefersReduced = useReducedMotion();
   const [studentRoute, setStudentRoute] = useState<StudentRouteId>(() => {
     if (typeof window === "undefined") return "overview";
@@ -444,7 +449,7 @@ export function App() {
         <StudentHeader
           email={session.email}
           fullName={userProfile?.full_name}
-          profilePictureUrl={userProfile?.profile_picture_url}
+          profilePictureUrl={privateAvatarUrl}
           role={session.role}
           token={session.access_token}
           activeRoute={studentRoute}
@@ -462,7 +467,7 @@ export function App() {
           email={session.email}
           fullName={userProfile?.full_name}
           companyName={userProfile?.company_name}
-          profilePictureUrl={userProfile?.profile_picture_url}
+          profilePictureUrl={privateAvatarUrl}
           role={session.role}
           activeRoute={recruiterRoute}
           activeProfileModalSection={recruiterProfileModalOpen ? recruiterProfileModalSection : null}

@@ -1167,6 +1167,11 @@ class FacultyVideo(Timestamped, Base):
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     description: Mapped[str] = mapped_column(Text, default="", nullable=False)
     video_url: Mapped[str] = mapped_column(String(2048), nullable=False)
+    storage_key: Mapped[str | None] = mapped_column(
+        String(255),
+        nullable=True,
+        unique=True,
+    )
     thumbnail_url: Mapped[str | None] = mapped_column(String(2048))
     duration_minutes: Mapped[int] = mapped_column(Integer, default=30, nullable=False)
     subject: Mapped[str] = mapped_column(String(128), default="General", nullable=False)
