@@ -24,7 +24,9 @@ import {
   resolveRecruiterRoute,
   type RecruiterTab,
 } from "../navigation/recruiterNavigation";
+import { useTheme } from "../theme/ThemeContext";
 import { EditorialCard, EditorialButton, LiquidGlassButton } from "../components/ui/EditorialPrimitives";
+import { LiquidEmberCanvas } from "../components/ui/LiquidEmberCanvas";
 
 const MatchExplanationPanel = lazy(async () => ({
   default: (await import("../components/MatchExplanationPanel")).MatchExplanationPanel,
@@ -140,6 +142,7 @@ export function RecruiterDashboard({
   onSelectTab?: (tab: RecruiterTab) => void;
 }) {
   const prefersReducedMotion = useReducedMotion();
+  const { isDarkMode } = useTheme();
   const [internships, setInternships] = useState<Internship[] | null>(null);
   const [selected, setSelected] = useState<Internship | null>(null);
   const [matches, setMatches] = useState<CandidateMatch[] | null>(null);
@@ -240,7 +243,8 @@ export function RecruiterDashboard({
           style={{ transformOrigin: "50% 30vh" }}
           className="w-full relative space-y-8"
         >
-          {/* Header */}
+          {/* Header (Dark Mode or non-Overview tabs) */}
+          {(isDarkMode || resolvedRoute !== "overview" || isLegacyPipelineView) && (
           <motion.header variants={prefersReducedMotion ? undefined : pageAssemblyItemVariants} className="space-y-1">
             <div className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-widest text-[#B08D57] font-semibold">
               <Briefcase className="h-3.5 w-3.5 text-[#B08D57]" />
@@ -263,11 +267,214 @@ export function RecruiterDashboard({
               />
             </p>
           </motion.header>
+          )}
 
           {error && <ErrorState message={error} onRetry={() => void loadInternships()} />}
 
-          {/* TAB 1: OVERVIEW */}
-          {resolvedRoute === "overview" && !isLegacyPipelineView && (
+          {/* TAB 1: OVERVIEW — LIGHT MODE REFERENCE DESIGN */}
+          {resolvedRoute === "overview" && !isLegacyPipelineView && !isDarkMode && (
+            <div className="space-y-8">
+              <section className="grid grid-cols-1 lg:grid-cols-[1.25fr_auto_auto] gap-8 lg:gap-12 items-center pt-2 pb-4">
+                <div className="space-y-4">
+                  <h1
+                    className="text-[clamp(44px,5.2vw,74px)] font-normal leading-[0.96] tracking-[-0.06em] uppercase text-[#181818]"
+                    style={{ fontFamily: "var(--type)" }}
+                  >
+                    Recruiter
+                    <br />
+                    Dashboard
+                  </h1>
+                  <p className="text-[14.5px] text-[#536664] max-w-[440px]">
+                    Talent intelligence · Evidence-backed matching without demographic bias
+                  </p>
+                  <div className="flex flex-wrap items-center gap-3 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => onSelectTab?.("insights_talent_discovery")}
+                      className="lumina-liquid-pill overflow-hidden"
+                    >
+                      <LiquidEmberCanvas />
+                      <span className="relative z-10 inline-flex items-center gap-2">
+                        <Search className="h-4 w-4" aria-hidden="true" />
+                        <span>Discover talent</span>
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onSelectTab?.("talent_internship_management")}
+                      className="lumina-liquid-pill overflow-hidden"
+                    >
+                      <LiquidEmberCanvas />
+                      <span className="relative z-10 inline-flex items-center gap-2">
+                        <Briefcase className="h-4 w-4" aria-hidden="true" />
+                        <span>Manage internships</span>
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
+                <div
+                  className="lumina-big-gauge justify-self-center"
+                  style={{ ["--pct" as string]: 86 }}
+                  aria-label="Average skill match 86%"
+                >
+                  <div className="relative z-10 text-center">
+                    <div
+                      className="text-[clamp(48px,4.8vw,68px)] font-normal leading-none tracking-[-0.07em] text-[#181818] tabular-nums"
+                      style={{ fontFamily: "var(--type)" }}
+                    >
+                      86<span className="text-[0.45em] align-middle ml-0.5">%</span>
+                    </div>
+                    <div className="text-[12px] text-[#686866] leading-snug mt-2 max-w-[100px] mx-auto">
+                      Average skill match
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-row lg:flex-col gap-6 lg:gap-4 lg:min-w-[140px]">
+                  <div className="pb-3 lg:border-b lg:border-[#CDDED9]">
+                    <div className="text-[11.5px] text-[#686866]">Audited profiles</div>
+                    <div className="text-[28px] font-normal tracking-[-0.05em] text-[#181818] tabular-nums leading-tight">
+                      1,280
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[11.5px] text-[#686866]">Internship-ready</div>
+                    <div className="text-[28px] font-normal tracking-[-0.05em] text-[#181818] tabular-nums leading-tight">
+                      42
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              <div className="lumina-metric-strip grid-cols-2 lg:grid-cols-4">
+                <div>
+                  <div className="text-[12px] text-[#686866]">Candidates Analyzed</div>
+                  <div className="text-[42px] font-normal tracking-[-0.06em] text-[#181818] tabular-nums leading-[1.08] my-2">
+                    1,280
+                  </div>
+                  <div className="text-[11.5px] text-[#686866]">Audited profiles</div>
+                </div>
+                <div>
+                  <div className="text-[12px] text-[#686866]">Evidence Verified</div>
+                  <div className="text-[42px] font-normal tracking-[-0.06em] text-[#181818] tabular-nums leading-[1.08] my-2">
+                    340
+                  </div>
+                  <div className="text-[11.5px] text-[#686866]">Commits &amp; certificates</div>
+                </div>
+                <div>
+                  <div className="text-[12px] text-[#686866]">Average Skill Match</div>
+                  <div className="text-[42px] font-normal tracking-[-0.06em] text-[#181818] tabular-nums leading-[1.08] my-2">
+                    86<span className="text-[22px] ml-0.5">%</span>
+                  </div>
+                  <div className="text-[11.5px] text-[#686866]">Deterministic fit score</div>
+                </div>
+                <div>
+                  <div className="text-[12px] text-[#686866]">Internship-Ready</div>
+                  <div className="text-[42px] font-normal tracking-[-0.06em] text-[#181818] tabular-nums leading-[1.08] my-2">
+                    42
+                  </div>
+                  <div className="text-[11.5px] text-[#686866]">Ready for review</div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-[1.1fr_1fr] gap-5">
+                <div className="lumina-ref-card p-6 sm:p-7 space-y-5">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-[20px] font-normal tracking-[-0.03em] text-[#181818]">
+                      Recent candidate matches
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => onSelectTab?.("insights_explainable_matching")}
+                      className="rounded-full bg-[#E1EEEA] hover:bg-[#D7E9E4] px-4 py-1.5 text-[12px] text-[#181818] border-0 cursor-pointer transition-colors"
+                    >
+                      View matches →
+                    </button>
+                  </div>
+                  <div className="space-y-4">
+                    {[
+                      { initials: "MR", name: "Maya Rivera", sub: "Backend & Systems · Harbor Poly", pct: 92 },
+                      { initials: "RS", name: "Rahul Sharma", sub: "Concurrency · IIIT Hyderabad", pct: 86 },
+                      { initials: "AS", name: "Aarav Singh", sub: "AI / ML · NIT Trichy", pct: 81 },
+                    ].map((cand) => (
+                      <div key={cand.initials} className="flex items-center justify-between gap-4">
+                        <div className="flex items-center gap-3.5 min-w-0">
+                          <div className="h-10 w-10 rounded-full bg-[#E1EEEA] text-[#181818] flex items-center justify-center text-[12px] font-medium shrink-0">
+                            {cand.initials}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-[16px] font-normal text-[#181818] truncate">{cand.name}</div>
+                            <div className="text-[12px] text-[#686866] truncate">{cand.sub}</div>
+                          </div>
+                        </div>
+                        <div className="lumina-mini-score" style={{ ["--pct" as string]: cand.pct }}>
+                          <span className="relative z-10 text-[19px] font-normal tracking-[-0.05em] text-[#181818] tabular-nums">
+                            {cand.pct}<span className="text-[10px]">%</span>
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="lumina-ref-card p-6 sm:p-7 space-y-5">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-[20px] font-normal tracking-[-0.03em] text-[#181818]">
+                      Skill demand trends
+                    </h2>
+                    <span className="text-[12px] text-[#686866]">Supply ratio</span>
+                  </div>
+                  <div className="space-y-4">
+                    {[
+                      { name: "Python (AsyncIO / FastAPI)", ratio: "4.6×", pct: 85 },
+                      { name: "PostgreSQL & pgvector", ratio: "4.5×", pct: 75 },
+                      { name: "PyTorch & Transformers", ratio: "6.0×", pct: 65 },
+                    ].map((skill) => (
+                      <div key={skill.name} className="space-y-1.5">
+                        <div className="flex items-center justify-between text-[13px] text-[#181818]">
+                          <span>{skill.name}</span>
+                          <span className="text-[12px] text-[#686866] tabular-nums">{skill.ratio}</span>
+                        </div>
+                        <div className="h-2 w-full rounded-full bg-[#E9F3F0] overflow-hidden">
+                          <div
+                            className="h-full rounded-full bg-gradient-to-r from-[#73D9CF] via-[#2DA69A] to-[#036873]"
+                            style={{ width: `${skill.pct}%` }}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                {[
+                  { tab: "insights_evidence_graph" as const, icon: GitBranch, title: "Evidence graph", desc: "Audit multi-source proofs" },
+                  { tab: "insights_talent_discovery" as const, icon: Search, title: "Talent discovery", desc: "Search verified student pools" },
+                  { tab: "insights_explainable_matching" as const, icon: Target, title: "Candidate comparison", desc: "Understand why candidates rank" },
+                  { tab: "talent_project_assessment" as const, icon: Layers, title: "Skill intelligence", desc: "Evaluate candidate repositories" },
+                ].map((item) => (
+                  <button
+                    key={item.title}
+                    type="button"
+                    onClick={() => onSelectTab?.(item.tab)}
+                    className="lumina-ref-card p-5 text-left hover:border-[#2DA69A] transition-colors cursor-pointer group"
+                  >
+                    <item.icon className="h-5 w-5 text-[#036873] mb-3 group-hover:scale-105 transition-transform" />
+                    <div className="text-[16px] font-normal text-[#181818] flex items-center justify-between">
+                      <span>{item.title}</span>
+                      <ArrowUpRight className="h-4 w-4 text-[#686866] group-hover:text-[#036873]" />
+                    </div>
+                    <p className="text-[12.5px] text-[#686866] mt-1">{item.desc}</p>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* TAB 1: OVERVIEW — DARK MODE (Unchanged) */}
+          {resolvedRoute === "overview" && !isLegacyPipelineView && isDarkMode && (
             <div className="space-y-8">
               {/* Top KPI Metrics */}
               <div className="grid gap-4 sm:grid-cols-4">
@@ -508,41 +715,51 @@ export function RecruiterDashboard({
           {/* INSIGHTS -> EVIDENCE GRAPH */}
           {resolvedRoute === "insights_evidence_graph" && (
             <Suspense fallback={<TabLoadingFallback />}>
-              <RecruiterEvidenceGraph />
+              <div className="space-y-6">
+                <RecruiterEvidenceGraph />
+              </div>
             </Suspense>
           )}
 
           {/* INSIGHTS -> TALENT DISCOVERY */}
           {resolvedRoute === "insights_talent_discovery" && (
             <Suspense fallback={<TabLoadingFallback />}>
-              <RecruiterTalentDiscovery />
+              <div className="space-y-6">
+                <RecruiterTalentDiscovery />
+              </div>
             </Suspense>
           )}
 
           {/* INSIGHTS -> EXPLAINABLE MATCHING */}
           {resolvedRoute === "insights_explainable_matching" && (
             <Suspense fallback={<TabLoadingFallback />}>
-              <RecruiterExplainableMatches
-                internships={internships}
-                selectedInternship={selected}
-                onSelectInternship={(int) => void selectInternship(int)}
-                liveMatches={matches}
-                onViewLiveExplanation={(match) => void showExplanation(match)}
-              />
+              <div className="space-y-6">
+                <RecruiterExplainableMatches
+                  internships={internships}
+                  selectedInternship={selected}
+                  onSelectInternship={(int) => void selectInternship(int)}
+                  liveMatches={matches}
+                  onViewLiveExplanation={(match) => void showExplanation(match)}
+                />
+              </div>
             </Suspense>
           )}
 
           {/* INSIGHTS -> CANDIDATE COMPARISON */}
           {resolvedRoute === "insights_candidate_comparison" && (
             <Suspense fallback={<TabLoadingFallback />}>
-              <RecruiterCandidateComparison />
+              <div className="space-y-6">
+                <RecruiterCandidateComparison />
+              </div>
             </Suspense>
           )}
 
           {/* INSIGHTS -> SKILL INTELLIGENCE */}
           {resolvedRoute === "insights_skill_intelligence" && (
             <Suspense fallback={<TabLoadingFallback />}>
-              <RecruiterSkillIntelligence />
+              <div className="space-y-6">
+                <RecruiterSkillIntelligence />
+              </div>
             </Suspense>
           )}
 

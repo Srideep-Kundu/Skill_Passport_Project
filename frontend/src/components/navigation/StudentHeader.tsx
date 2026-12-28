@@ -1,6 +1,8 @@
-import { useState } from "react";
-import { LogOut, Menu, X } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
+import { LogOut, Menu, Search, X } from "lucide-react";
 import { ThemeToggle } from "../ThemeToggle";
+import { getBrandLogoSrc } from "../BrandLogo";
 import {
   getPrimaryCategoryConfig,
   getStudentRouteMeta,
@@ -45,6 +47,40 @@ export function StudentHeader({
   isDarkMode,
 }: StudentHeaderProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+
+  useEffect(() => {
+    if (!searchOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSearchOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [searchOpen]);
+
+  const searchItems = useMemo(() => {
+    const items: { id: string; label: string; group: string; kind: "route" | "profile" }[] = [];
+    for (const cat of STUDENT_PRIMARY_CATEGORIES) {
+      if (cat.secondaryTabs.length === 0) {
+        items.push({ id: cat.defaultRouteId, label: cat.label, group: "Portal", kind: "route" });
+      } else {
+        for (const sub of cat.secondaryTabs) {
+          if (!isDarkMode && sub.id === "upskill_soft_skills") continue;
+          items.push({ id: sub.id, label: sub.label, group: cat.label, kind: "route" });
+        }
+      }
+    }
+    for (const prof of STUDENT_PROFILE_MENU_ITEMS) {
+      items.push({ id: prof.id, label: prof.label, group: "Account", kind: "profile" });
+    }
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return items;
+    return items.filter(
+      (item) =>
+        item.label.toLowerCase().includes(q) || item.group.toLowerCase().includes(q)
+    );
+  }, [isDarkMode, searchQuery]);
 
   const routeMeta = getStudentRouteMeta(activeRoute);
   const displayName = fullName?.trim() || email;
@@ -63,11 +99,11 @@ export function StudentHeader({
 
   return (
     <header
-      style={{ background: "var(--bg1)" }}
-      className={`lumina-header sticky top-0 z-40 w-full transition-colors ${
+      style={isDarkMode ? { background: "var(--bg1)" } : undefined}
+      className={`sticky top-0 z-40 w-full transition-colors ${
         isDarkMode
-          ? "border-b border-[#63331C] text-[#E8E6E3]"
-          : "border-b-[1.5px] border-[#955025] text-[#2B1A14]"
+          ? "lumina-header border-b border-[#63331C] text-[#E8E6E3]"
+          : "bg-transparent backdrop-blur-md text-[#181818]"
       }`}
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -84,14 +120,16 @@ export function StudentHeader({
               className="flex items-center gap-2.5 min-w-0 shrink-0"
             >
               <div
-                className={`h-9 w-9 shrink-0 rounded-full border flex items-center justify-center p-0.5 overflow-hidden ${
-                  isDarkMode ? "bg-[#100905] border-[#24150D]" : "bg-[#FFFFFF] border-[#955025]/40"
+                className={`h-9 w-9 shrink-0 flex items-center justify-center p-0.5 overflow-hidden ${
+                  isDarkMode
+                    ? "rounded-full border bg-[#100905] border-[#24150D]"
+                    : "bg-transparent"
                 }`}
               >
                 <img
-                  src="/branding/favicon.svg"
+                  src={getBrandLogoSrc(isDarkMode)}
                   alt="Lumina Intel Logo"
-                  className="h-full w-full object-contain"
+                  className="h-full w-full object-contain bg-transparent"
                 />
               </div>
               <div className="leading-tight">
@@ -124,14 +162,29 @@ export function StudentHeader({
             />
           </div>
 
-          {/* Right Controls: Notifications, Greeting, Theme Toggle & Standalone Circular Profile Avatar */}
+          {/* Right Controls: Search (Light) / Notifications (Dark), Greeting, Theme Toggle & Standalone Circular Profile Avatar */}
           <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
-            {token && (
-              <SocialNotificationsBell
-                token={token}
-                isDarkMode={isDarkMode}
-                onNavigatePath={(path) => onNavigate(resolveStudentRouteFromPath(path).routeId)}
-              />
+            {!isDarkMode ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery("");
+                  setSearchOpen(true);
+                }}
+                aria-label="Quick search"
+                title="Quick search"
+                className="inline-flex h-[42px] w-[42px] items-center justify-center rounded-full bg-[#FFFFFF] text-[#181818] shadow-[0_5px_18px_rgba(0,0,0,0.06)] hover:bg-[#E1EEEA] transition-colors cursor-pointer border-0 shrink-0"
+              >
+                <Search className="h-[18px] w-[18px]" aria-hidden="true" />
+              </button>
+            ) : (
+              token && (
+                <SocialNotificationsBell
+                  token={token}
+                  isDarkMode={isDarkMode}
+                  onNavigatePath={(path) => onNavigate(resolveStudentRouteFromPath(path).routeId)}
+                />
+              )
             )}
 
             <span
@@ -282,6 +335,72 @@ export function StudentHeader({
           </div>
         )}
       </div>
+
+      {/* Quick Search / Jump Modal (Light Mode, portaled to body for crisp full-viewport backdrop) */}
+      {searchOpen && !isDarkMode && typeof document !== "undefined" && createPortal(
+        <div
+          className="fixed inset-0 z-[10050] flex items-start justify-center pt-[12vh] px-4 bg-[#181818]/30 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Quick search"
+          onClick={() => setSearchOpen(false)}
+        >
+          <div
+            style={{ backgroundColor: "#FEFEFC" }}
+            className="w-full max-w-[520px] rounded-[22px] border border-[#CDDED9] shadow-[0_24px_60px_rgba(3,104,115,0.18)] overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-3 px-4 py-3.5 border-b border-[#CDDED9]">
+              <Search className="h-4 w-4 text-[#036873] shrink-0" aria-hidden="true" />
+              <input
+                autoFocus
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Jump to a page, tool, or account section..."
+                className="flex-1 bg-transparent! border-0! shadow-none! p-0 text-[14.5px] text-[#181818] placeholder:text-[#686866] focus:outline-none!"
+              />
+              <button
+                type="button"
+                onClick={() => setSearchOpen(false)}
+                aria-label="Close quick search"
+                className="h-7 w-7 rounded-full grid place-items-center text-[#686866] hover:bg-[#E1EEEA] hover:text-[#181818] cursor-pointer border-0 bg-transparent"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="max-h-[55vh] overflow-y-auto p-2">
+              {searchItems.length === 0 ? (
+                <div className="py-8 text-center text-[13px] text-[#686866]">
+                  No matching pages found.
+                </div>
+              ) : (
+                searchItems.map((item) => (
+                  <button
+                    key={`${item.kind}-${item.id}`}
+                    type="button"
+                    onClick={() => {
+                      if (item.kind === "profile") {
+                        onOpenProfileModal(item.id as StudentProfileRouteId);
+                      } else {
+                        onNavigate(item.id as StudentRouteId);
+                      }
+                      setSearchOpen(false);
+                    }}
+                    className="w-full flex items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 text-left hover:bg-[#E9F3F0] transition-colors cursor-pointer border-0 bg-transparent"
+                  >
+                    <span className="text-[14px] text-[#181818]">{item.label}</span>
+                    <span className="text-[11px] uppercase tracking-wider text-[#686866]">
+                      {item.group}
+                    </span>
+                  </button>
+                ))
+              )}
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
     </header>
   );
 }

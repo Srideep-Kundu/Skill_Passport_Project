@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import type { Role } from "../api";
 import { useTheme } from "../theme/ThemeContext";
+import { getBrandLogoSrc } from "./BrandLogo";
 
 interface WordItem {
   id: string;
@@ -204,9 +205,11 @@ export function PostLoginTransition({
           >
             <div className="flex justify-center mb-4">
               <img
-                src="/branding/favicon.svg"
+                src={getBrandLogoSrc(isDarkMode)}
                 alt="Lumina Intel Logo"
-                className="h-16 w-16 object-contain rounded-full border border-[#B08D57]/30 bg-white p-1 shadow-md"
+                className={`h-16 w-16 object-contain bg-transparent p-1 ${
+                  isDarkMode ? "rounded-full border border-[#B08D57]/30 shadow-md" : ""
+                }`}
               />
             </div>
 

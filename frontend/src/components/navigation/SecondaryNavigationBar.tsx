@@ -1,4 +1,5 @@
 import { motion, useReducedMotion } from "framer-motion";
+import { useSlidingNav } from "./useSlidingNav";
 
 export interface SecondaryNavTab {
   id: string;
@@ -28,7 +29,48 @@ export function SecondaryNavigationBar({
 }: SecondaryNavigationBarProps) {
   const prefersReduced = useReducedMotion();
 
-  if (tabs.length === 0) return null;
+  // In Light Mode, match the reference HTML presentation exactly:
+  // Upskill shows the 4 reference tabs (underlying Soft Skills route/component preserved).
+  const visibleTabs = !isDarkMode
+    ? tabs.filter((tab) => tab.id !== "upskill_soft_skills")
+    : tabs;
+
+  const itemsKey = visibleTabs.map((t) => t.id).join("|");
+  const { navRef, sliderRef } = useSlidingNav(activeTabId, !isDarkMode, itemsKey);
+
+  if (visibleTabs.length === 0) return null;
+
+  if (!isDarkMode) {
+    return (
+      <div
+        className={`w-full flex justify-center items-center ${
+          embedded ? "py-2" : "pt-1 pb-3 px-4"
+        } bg-transparent ${className}`}
+      >
+        <nav
+          ref={navRef}
+          aria-label={ariaLabel}
+          className="reference-secondary-nav motion-nav overflow-x-auto no-scrollbar"
+        >
+          <span ref={sliderRef} className="nav-slider" aria-hidden="true" />
+          {visibleTabs.map((tab) => {
+            const isActive = activeTabId === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => onSelect(tab.id)}
+                aria-current={isActive ? "page" : undefined}
+                className={isActive ? "active" : undefined}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </nav>
+      </div>
+    );
+  }
 
   return (
     <div
@@ -41,7 +83,7 @@ export function SecondaryNavigationBar({
           aria-label={ariaLabel}
           className="flex items-center gap-5 sm:gap-7 overflow-x-auto no-scrollbar"
         >
-          {tabs.map((tab) => {
+          {visibleTabs.map((tab) => {
             const isActive = activeTabId === tab.id;
             return (
               <button
@@ -51,12 +93,8 @@ export function SecondaryNavigationBar({
                 aria-current={isActive ? "page" : undefined}
                 className={`relative shrink-0 py-3 text-[13.5px] tracking-wide whitespace-nowrap transition-colors duration-150 cursor-pointer ${
                   isActive
-                    ? isDarkMode
-                      ? "text-[#E8E6E3] font-semibold"
-                      : "text-[#2B1A14] font-semibold"
-                    : isDarkMode
-                    ? "text-[#969696] hover:text-[#E8E6E3] font-medium"
-                    : "text-[#796354] hover:text-[#2B1A14] font-medium"
+                    ? "text-[#E8E6E3] font-semibold"
+                    : "text-[#969696] hover:text-[#E8E6E3] font-medium"
                 }`}
               >
                 <span>{tab.label}</span>
@@ -64,18 +102,14 @@ export function SecondaryNavigationBar({
                   (prefersReduced ? (
                     <span
                       aria-hidden="true"
-                      className={`absolute bottom-0 left-0 right-0 h-[2.5px] rounded-full ${
-                        isDarkMode ? "bg-[#A66B46]" : "bg-[#955025]"
-                      }`}
+                      className="absolute bottom-0 left-0 right-0 h-[2.5px] rounded-full bg-[#A66B46]"
                     />
                   ) : (
                     <motion.span
                       layoutId={layoutGroupId}
                       aria-hidden="true"
                       transition={{ duration: 0.2, ease: "easeOut" }}
-                      className={`absolute bottom-0 left-0 right-0 h-[2.5px] rounded-full ${
-                        isDarkMode ? "bg-[#A66B46]" : "bg-[#955025]"
-                      }`}
+                      className="absolute bottom-0 left-0 right-0 h-[2.5px] rounded-full bg-[#A66B46]"
                     />
                   ))}
               </button>

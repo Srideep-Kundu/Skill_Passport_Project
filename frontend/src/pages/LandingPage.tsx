@@ -1,10 +1,11 @@
-import { useState, useEffect } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { Menu, X } from "lucide-react";
 import { AuthPage } from "./AuthPage";
+import { LandingPageLight } from "./LandingPageLight";
 import { useTranslation } from "react-i18next";
 import { LanguageSelector } from "../localization/LanguageSelector";
-import { BrandLogo } from "../components/BrandLogo";
+import { BrandLogo, getBrandLogoSrc } from "../components/BrandLogo";
 import { ThemeToggle } from "../components/ThemeToggle";
 import { useTheme } from "../theme/ThemeContext";
 
@@ -19,13 +20,15 @@ export function LandingPage({ defaultAuthOpen = false }: LandingPageProps) {
   const { isDarkMode } = useTheme();
   const prefersReducedMotion = useReducedMotion();
   const [authModalOpen, setAuthModalOpen] = useState(defaultAuthOpen);
+  const [authBusy, setAuthBusy] = useState(false);
+  const authModalRef = useRef<HTMLDivElement | null>(null);
+  const authTriggerRef = useRef<HTMLElement | null>(null);
   const [authRole, setAuthRole] = useState<"student" | "recruiter" | "academician" | "institution">("student");
   const [authMode, setAuthMode] = useState<"login" | "register" | "forgot_password" | "reset_password">("login");
   const [activeSection, setActiveSection] = useState<string>("home");
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
-  // Check URL parameters for direct reset token, reset mode link, or GitHub OAuth callback
-  useEffect(() => {
+  const syncAuthFromUrl = useCallback(() => {
     try {
       const params = new URLSearchParams(window.location.search);
       const token = params.get("token");
@@ -34,11 +37,7 @@ export function LandingPage({ defaultAuthOpen = false }: LandingPageProps) {
       const ghState = params.get("state");
 
       if (ghCode) {
-        if (ghState && ghState.startsWith("recruiter:")) {
-          setAuthRole("recruiter");
-        } else {
-          setAuthRole("student");
-        }
+        setAuthRole(ghState && ghState.startsWith("recruiter:") ? "recruiter" : "student");
         setAuthMode("login");
         setAuthModalOpen(true);
       } else if (token || modeParam === "reset_password") {
@@ -47,28 +46,182 @@ export function LandingPage({ defaultAuthOpen = false }: LandingPageProps) {
       } else if (modeParam === "forgot_password") {
         setAuthMode("forgot_password");
         setAuthModalOpen(true);
+      } else if (modeParam === "login") {
+        setAuthMode("login");
+        setAuthModalOpen(true);
+      } else if (modeParam === "register" || modeParam === "signup") {
+        setAuthMode("register");
+        setAuthModalOpen(true);
+      } else {
+        setAuthModalOpen(defaultAuthOpen);
       }
     } catch {
       // Ignore URL parsing errors
     }
-  }, []);
+  }, [defaultAuthOpen]);
 
+  // Check URL parameters for direct auth links, reset token, or GitHub OAuth callback
   useEffect(() => {
+    syncAuthFromUrl();
+    window.addEventListener("popstate", syncAuthFromUrl);
+    return () => window.removeEventListener("popstate", syncAuthFromUrl);
+  }, [syncAuthFromUrl]);
+
+  const closeAuth = useCallback(() => {
+    if (authBusy) return;
+    setAuthModalOpen(false);
+    try {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has("mode")) {
+        url.searchParams.delete("mode");
+        const nextUrl = `${url.pathname}${url.search}${url.hash}`;
+        window.history.replaceState({}, "", nextUrl);
+      }
+    } catch {
+      // Ignore URL cleanup errors
+    }
+  }, [authBusy]);
+
+  // Escape key, body scroll lock, focus trap & focus restoration for auth popup
+  useEffect(() => {
+    if (!authModalOpen) {
+      if (authTriggerRef.current) {
+        authTriggerRef.current.focus();
+        authTriggerRef.current = null;
+      }
+      return;
+    }
+
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    const focusTimer = window.setTimeout(() => {
+      const root = authModalRef.current;
+      if (!root) return;
+      const firstInput = root.querySelector<HTMLElement>("input:not([disabled]), button:not([disabled])");
+      firstInput?.focus();
+    }, 60);
+
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && authModalOpen) setAuthModalOpen(false);
+      if (event.key === "Escape") {
+        closeAuth();
+        return;
+      }
+      if (event.key !== "Tab" || !authModalRef.current) return;
+      const focusables = Array.from(
+        authModalRef.current.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])'
+        )
+      ).filter((el) => el.offsetParent !== null);
+      if (focusables.length === 0) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
     };
+
     window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [authModalOpen]);
+    return () => {
+      window.clearTimeout(focusTimer);
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [authModalOpen, closeAuth]);
 
   const openAuth = (
     mode: "login" | "register" | "forgot_password" | "reset_password" = "login",
     role: "student" | "recruiter" | "academician" | "institution" = "student"
   ) => {
+    if (document.activeElement instanceof HTMLElement) {
+      authTriggerRef.current = document.activeElement;
+    }
     setAuthMode(mode);
     setAuthRole(role);
     setAuthModalOpen(true);
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.set("mode", mode);
+      window.history.pushState({ authModal: mode }, "", `${url.pathname}${url.search}${url.hash}`);
+    } catch {
+      // Ignore history errors
+    }
   };
+
+  const authModal = (
+    <AnimatePresence>
+      {authModalOpen && (
+        <motion.div
+          key="lumina-auth-modal-overlay"
+          initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={prefersReducedMotion ? { opacity: 1 } : { opacity: 0 }}
+          transition={{ duration: 0.24, ease: "easeOut" }}
+          onClick={closeAuth}
+          style={{
+            backdropFilter: "blur(10px)",
+            WebkitBackdropFilter: "blur(10px)",
+          }}
+          className={`auth-modal-overlay ${isDarkMode ? "is-dark" : ""}`}
+        >
+          <motion.div
+            ref={authModalRef}
+            key="lumina-auth-modal-dialog"
+            initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, scale: 0.95, y: 16 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={
+              prefersReducedMotion
+                ? { opacity: 1 }
+                : { opacity: 0, scale: 0.97, y: 10, transition: { duration: 0.22, ease: "easeIn" } }
+            }
+            transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              backdropFilter: isDarkMode ? "blur(28px) saturate(130%)" : "blur(28px) saturate(135%)",
+              WebkitBackdropFilter: isDarkMode ? "blur(28px) saturate(130%)" : "blur(28px) saturate(135%)",
+            }}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Authentication"
+            className={`auth-modal ${isDarkMode ? "is-dark" : ""}`}
+          >
+            {isDarkMode ? (
+              <div className="auth-modal-dark-scroll">
+                <AuthPage
+                  isModal
+                  initialMode={authMode}
+                  initialRole={authRole}
+                  onClose={closeAuth}
+                  onBusyChange={setAuthBusy}
+                />
+              </div>
+            ) : (
+              <AuthPage
+                isModal
+                initialMode={authMode}
+                initialRole={authRole}
+                onClose={closeAuth}
+                onBusyChange={setAuthBusy}
+              />
+            )}
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+
+  if (!isDarkMode) {
+    return (
+      <>
+        <LandingPageLight onOpenAuth={openAuth} />
+        {authModal}
+      </>
+    );
+  }
 
   return (
     <div
@@ -99,14 +252,16 @@ export function LandingPage({ defaultAuthOpen = false }: LandingPageProps) {
                 className="flex items-center gap-2.5 select-none"
               >
                 <div
-                  className={`h-9 w-9 rounded-full border flex items-center justify-center p-0.5 overflow-hidden shrink-0 ${
-                    isDarkMode ? "bg-[#100905] border-[#24150D]" : "bg-[#FFFFFF] border-[#955025]/40"
+                  className={`h-9 w-9 flex items-center justify-center p-0.5 overflow-hidden shrink-0 ${
+                    isDarkMode
+                      ? "rounded-full border bg-[#100905] border-[#24150D]"
+                      : "bg-transparent"
                   }`}
                 >
                   <img
-                    src="/branding/favicon.svg"
+                    src={getBrandLogoSrc(isDarkMode)}
                     alt="Lumina Intel Logo"
-                    className="h-full w-full object-contain"
+                    className="h-full w-full object-contain bg-transparent"
                   />
                 </div>
                 <span
@@ -547,7 +702,7 @@ export function LandingPage({ defaultAuthOpen = false }: LandingPageProps) {
             <button
               type="button"
               onClick={() => openAuth("register")}
-              className="pill-btn pill-btn-hero text-[16px] font-medium cursor-pointer shadow-xl hover:shadow-2xl transition-all"
+              className="pill-btn pill-btn-hero lumina-btn-cta text-[16px] font-medium cursor-pointer shadow-xl hover:shadow-2xl transition-all"
             >
               Find my dream
             </button>
@@ -585,40 +740,7 @@ export function LandingPage({ defaultAuthOpen = false }: LandingPageProps) {
       {/* ========================================================================= */}
       {/* 7. MODAL AUTH DIALOG                                                      */}
       {/* ========================================================================= */}
-      <AnimatePresence>
-        {authModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 lg:p-8">
-            {/* Backdrop */}
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setAuthModalOpen(false)}
-              className="fixed inset-0 bg-[#0F172A]/40 backdrop-blur-sm"
-              aria-hidden="true"
-            />
-
-            {/* Modal Container */}
-            <motion.div
-              initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.96, y: 16 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={prefersReducedMotion ? undefined : { opacity: 0, scale: 0.96, y: 16 }}
-              transition={{ duration: 0.25, ease: "easeOut" }}
-              role="dialog"
-              aria-modal="true"
-              aria-label="Authentication"
-              className="lumina-elevated relative z-10 w-full max-w-4xl max-h-[92vh] overflow-y-auto rounded-[16px] border border-[#E5E1D8] bg-[#FFFFFF] shadow-[0_8px_30px_rgba(17,24,39,0.08)] p-6 sm:p-8 text-[#111827] no-scrollbar"
-            >
-              <AuthPage
-                isModal
-                initialMode={authMode}
-                initialRole={authRole}
-                onClose={() => setAuthModalOpen(false)}
-              />
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
+      {authModal}
     </div>
   );
 }

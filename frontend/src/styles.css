@@ -578,7 +578,7 @@ tr:hover td {
 }
 
 :root:not([data-theme="dark"]) .lumina-elevated,
-:root:not([data-theme="dark"]) [role="dialog"],
+:root:not([data-theme="dark"]) [role="dialog"]:not(.auth-modal),
 :root:not([data-theme="dark"]) [role="menu"],
 :root:not([data-theme="dark"]) [role="listbox"],
 :root:not([data-theme="dark"]) .fixed.inset-0 > div.bg-\[\#FFFFFF\],
@@ -639,7 +639,7 @@ tr:hover td {
 }
 
 :root:not([data-theme="dark"]) .lumina-elevated,
-:root:not([data-theme="dark"]) [role="dialog"] {
+:root:not([data-theme="dark"]) [role="dialog"]:not(.auth-modal) {
   box-shadow: var(--shadow-md) !important;
 }
 
@@ -830,7 +830,7 @@ tr:hover td {
 }
 
 [data-theme="dark"] .lumina-elevated:not(.lumina-glass-modal),
-[data-theme="dark"] [role="dialog"]:not(.lumina-glass-modal),
+[data-theme="dark"] [role="dialog"]:not(.lumina-glass-modal):not(.auth-modal),
 [data-theme="dark"] [role="menu"],
 [data-theme="dark"] [role="listbox"] {
   background-color: var(--surface-elevated) !important;
@@ -912,7 +912,7 @@ tr:hover td {
 }
 
 [data-theme="dark"] .lumina-elevated,
-[data-theme="dark"] [role="dialog"],
+[data-theme="dark"] [role="dialog"]:not(.auth-modal),
 [data-theme="dark"] [role="menu"],
 [data-theme="dark"] [role="listbox"] {
   box-shadow: var(--shadow-md) !important;

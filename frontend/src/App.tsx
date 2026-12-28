@@ -26,6 +26,7 @@ import { useAuth } from "./auth/AuthContext";
 import { useTranslation } from "react-i18next";
 import { LanguageSelector } from "./localization/LanguageSelector";
 import { ThemeToggle } from "./components/ThemeToggle";
+import { getBrandLogoSrc } from "./components/BrandLogo";
 import { StudentHeader } from "./components/navigation/StudentHeader";
 import { RecruiterHeader } from "./components/navigation/RecruiterHeader";
 import { SecondaryNavigationBar } from "./components/navigation/SecondaryNavigationBar";
@@ -417,7 +418,7 @@ export function App() {
 
       {/* Toast Notifications */}
       <Toaster
-        position="bottom-right"
+        position={isDarkMode ? "bottom-right" : "bottom-left"}
         theme={isDarkMode ? "dark" : "light"}
         closeButton
         toastOptions={
@@ -489,14 +490,16 @@ export function App() {
               <div className="flex items-center gap-3 min-w-0">
                 <a href="/" className="flex items-center gap-2.5 min-w-0 shrink-0">
                   <div
-                    className={`h-9 w-9 shrink-0 rounded-full border flex items-center justify-center p-0.5 overflow-hidden ${
-                      isDarkMode ? "bg-[#100905] border-[#24150D]" : "bg-[#FFFFFF] border-[#955025]/40"
+                    className={`h-9 w-9 shrink-0 flex items-center justify-center p-0.5 overflow-hidden ${
+                      isDarkMode
+                        ? "rounded-full border bg-[#100905] border-[#24150D]"
+                        : "bg-transparent"
                     }`}
                   >
                     <img
-                      src="/branding/favicon.svg"
+                      src={getBrandLogoSrc(isDarkMode)}
                       alt="Lumina Intel Logo"
-                      className="h-full w-full object-contain"
+                      className="h-full w-full object-contain bg-transparent"
                     />
                   </div>
                   <div className="leading-tight">
@@ -877,6 +880,7 @@ export function App() {
         <Suspense fallback={null}>
           <SkillPassportCopilot
             token={session.access_token}
+            showMessagesButton={isStudent}
             onNavigate={(tab: string) => {
               if (isStudent) navigateStudent(tab);
               else if (isRecruiter) navigateRecruiter(tab);

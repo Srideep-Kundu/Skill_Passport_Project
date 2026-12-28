@@ -32,6 +32,7 @@ import {
   type StudentTab,
 } from "../navigation/studentNavigation";
 import { useTheme } from "../theme/ThemeContext";
+import { LiquidEmberCanvas } from "../components/ui/LiquidEmberCanvas";
 
 const InternshipMatches = lazy(async () => ({
   default: (await import("../components/InternshipMatches")).InternshipMatches,
@@ -244,7 +245,8 @@ export function StudentDashboard({
 
   return (
     <div className="relative w-full space-y-8">
-      {/* Global Editorial Page Header */}
+      {/* Global Editorial Page Header (Dark Mode or non-Overview tabs) */}
+      {(isDarkMode || resolvedRoute !== "overview") && (
       <EditorialPageHeader
         category={routeMeta.category}
         title={routeMeta.title}
@@ -266,9 +268,263 @@ export function StudentDashboard({
           ) : undefined
         }
       />
+      )}
 
-      {/* 1. UNIFIED OVERVIEW (MERGED OVERVIEW + LUMINA INTEL) */}
-      {resolvedRoute === "overview" && (
+      {/* 1. UNIFIED OVERVIEW — LIGHT MODE REFERENCE HERO & ANALYTICS */}
+      {resolvedRoute === "overview" && !isDarkMode && (
+        <div className="space-y-8">
+          {/* Reference Hero Band: Giant Title + Pill CTAs | Thin Ring Gauge | Right Hairline KPIs */}
+          <section className="grid grid-cols-1 lg:grid-cols-[1.25fr_auto_auto] gap-8 lg:gap-12 items-center pt-2 pb-4">
+            <div className="space-y-4">
+              <h1
+                className="text-[clamp(44px,5.4vw,76px)] font-normal leading-[0.96] tracking-[-0.06em] uppercase text-[#181818]"
+                style={{ fontFamily: "var(--type)" }}
+              >
+                Career
+                <br />
+                Overview
+              </h1>
+              <p className="text-[14.5px] text-[#536664] max-w-[440px]">
+                Every skill backed by proof. {totalSkillsCount} skills · {verifiedSkillsCount} verified
+              </p>
+              <div className="flex flex-wrap items-center gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab?.("profile_evidence")}
+                  className="lumina-upload-pill"
+                >
+                  <span className="pill-orb" aria-hidden="true">↑</span>
+                  <span>Upload Evidence</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab?.("placements_internships")}
+                  className="lumina-liquid-pill overflow-hidden"
+                >
+                  <LiquidEmberCanvas />
+                  <span className="relative z-10">View Ranked Matches</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Center-Right: Thin Circular Progress Gauge */}
+            <div
+              className="lumina-big-gauge justify-self-center"
+              style={{ ["--pct" as string]: topMatchScore > 0 ? topMatchScore : completenessPercent }}
+              aria-label={`Top readiness score ${topMatchScore > 0 ? topMatchScore : completenessPercent}%`}
+            >
+              <div className="relative z-10 text-center">
+                <div
+                  className="text-[clamp(48px,4.8vw,68px)] font-normal leading-none tracking-[-0.07em] text-[#181818] tabular-nums"
+                  style={{ fontFamily: "var(--type)" }}
+                >
+                  {topMatchScore > 0 ? topMatchScore : completenessPercent}
+                  <span className="text-[0.45em] align-middle ml-0.5">%</span>
+                </div>
+                <div className="text-[12px] text-[#686866] leading-snug mt-2 max-w-[100px] mx-auto">
+                  Top readiness score
+                </div>
+              </div>
+            </div>
+
+            {/* Far Right: Minimalist Stacked KPIs */}
+            <div className="flex flex-row lg:flex-col gap-6 lg:gap-4 lg:min-w-[150px] flex-wrap">
+              <div className="pb-3 lg:border-b lg:border-[#CDDED9]">
+                <div className="text-[11.5px] text-[#686866]">Verification ratio</div>
+                <div className="text-[28px] font-normal tracking-[-0.05em] text-[#181818] tabular-nums leading-tight">
+                  {verifiedRatio}
+                  <span className="text-[15px] ml-0.5">%</span>
+                </div>
+              </div>
+              <div className="pb-3 lg:border-b lg:border-[#CDDED9]">
+                <div className="text-[11.5px] text-[#686866]">Verified evidence</div>
+                <div className="text-[28px] font-normal tracking-[-0.05em] text-[#181818] tabular-nums leading-tight">
+                  {verifiedSkillsCount} <span className="text-[#686866] text-[18px]">/ {totalSkillsCount}</span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => void toggleConsent()}
+                className="inline-flex items-center gap-2 text-[12.5px] text-[#181818] bg-transparent border-0 p-0 cursor-pointer hover:text-[#036873]"
+              >
+                <span
+                  className={`h-2 w-2 rounded-full ${recruiterConsent ? "bg-[#036873]" : "bg-[#9CA3AF]"}`}
+                  aria-hidden="true"
+                />
+                <span>{recruiterConsent ? "Evidence shared" : "Evidence restricted"}</span>
+              </button>
+            </div>
+          </section>
+
+          {/* 5-Column Hairline KPI Strip */}
+          <div className="lumina-metric-strip grid-cols-2 lg:grid-cols-5">
+            <div>
+              <div className="text-[12px] text-[#686866]">Profile completeness</div>
+              <div className="text-[42px] font-normal tracking-[-0.06em] text-[#181818] tabular-nums leading-[1.08] my-2">
+                {completenessPercent}<span className="text-[22px] ml-0.5">%</span>
+              </div>
+              <div className="text-[11.5px] text-[#686866]">{passedCount} of 5 checkpoints</div>
+            </div>
+            <div>
+              <div className="text-[12px] text-[#686866]">TOTAL SKILLS</div>
+              <div className="text-[42px] font-normal tracking-[-0.06em] text-[#181818] tabular-nums leading-[1.08] my-2">
+                {totalSkillsCount}
+              </div>
+              <div className="text-[11.5px] text-[#686866]">From evidence</div>
+            </div>
+            <div>
+              <div className="text-[12px] text-[#686866]">VERIFIED SKILLS</div>
+              <div className="text-[42px] font-normal tracking-[-0.06em] text-[#181818] tabular-nums leading-[1.08] my-2">
+                {verifiedSkillsCount}
+              </div>
+              <div className="text-[11.5px] text-[#686866]">{verifiedRatio}% verified</div>
+            </div>
+            <div>
+              <div className="text-[12px] text-[#686866]">High-fit matches</div>
+              <div className="text-[42px] font-normal tracking-[-0.06em] text-[#181818] tabular-nums leading-[1.08] my-2">
+                {strongMatchesCount}
+              </div>
+              <div className="text-[11.5px] text-[#686866]">{discoveries.length} market opportunities</div>
+            </div>
+            <div>
+              <div className="text-[12px] text-[#686866]">Pending actions</div>
+              <div className="text-[42px] font-normal tracking-[-0.06em] text-[#181818] tabular-nums leading-[1.08] my-2">
+                {pendingReviewsCount}
+              </div>
+              <div className="text-[11.5px] text-[#686866]">Applications & queue</div>
+            </div>
+          </div>
+
+          {/* 2-Column Rounded Porcelain Reference Cards */}
+          <div className="grid grid-cols-1 lg:grid-cols-[1.35fr_1fr] gap-5">
+            {/* Skill Coverage Horizontal Progress Bars */}
+            <div className="lumina-ref-card p-6 sm:p-7 space-y-5">
+              <div className="flex items-center justify-between">
+                <h2 className="text-[20px] font-normal tracking-[-0.03em] text-[#181818]">
+                  Skill coverage
+                </h2>
+                <div className="flex items-center gap-3 text-[12px] text-[#686866]">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="h-2 w-2 rounded-full bg-[#BFE7E2]" /> Total
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 text-[#036873]">
+                    <span className="h-2 w-2 rounded-full bg-[#036873]" /> Verified
+                  </span>
+                </div>
+              </div>
+              {skillStrengthData.length ? (
+                <div className="space-y-4 pt-1">
+                  {skillStrengthData.map((row) => {
+                    const maxTotal = Math.max(1, ...skillStrengthData.map((d) => d.total));
+                    const totalPct = Math.round((row.total / maxTotal) * 100);
+                    const verPct = row.total ? Math.round((row.verified / maxTotal) * 100) : 0;
+                    return (
+                      <div key={row.name} className="grid grid-cols-[96px_1fr_42px] items-center gap-4 text-[13px]">
+                        <span className="text-[#181818] truncate">{row.name}</span>
+                        <div className="space-y-1.5">
+                          <div className="h-2 w-full rounded-full bg-[#E9F3F0] overflow-hidden">
+                            <div
+                              className="h-full rounded-full bg-[#C9E8E3]"
+                              style={{ width: `${Math.max(8, totalPct)}%` }}
+                            />
+                          </div>
+                          <div className="h-2 w-full rounded-full bg-[#E9F3F0] overflow-hidden">
+                            <div
+                              className="h-full rounded-full bg-gradient-to-r from-[#2DA69A] to-[#036873]"
+                              style={{ width: `${row.verified > 0 ? Math.max(10, verPct) : 0}%` }}
+                            />
+                          </div>
+                        </div>
+                        <span className="text-right text-[12px] text-[#686866] tabular-nums">
+                          {row.verified}/{row.total}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="py-10 text-center text-[13px] text-[#686866]">
+                  No skill evidence registered yet.
+                </div>
+              )}
+            </div>
+
+            {/* Opportunity Scores Circular Ring Gauges */}
+            <div className="lumina-ref-card p-6 sm:p-7 space-y-5">
+              <div className="flex items-center justify-between">
+                <h2 className="text-[20px] font-normal tracking-[-0.03em] text-[#181818]">
+                  Opportunity scores
+                </h2>
+                <span className="text-[12px] text-[#686866]">Exact + bonus</span>
+              </div>
+              {allMatchesList.length ? (
+                <div className="space-y-4">
+                  {allMatchesList.slice(0, 4).map((m) => {
+                    const pct = Math.round(m.final_score * 100);
+                    return (
+                      <div key={m.id} className="flex items-center gap-4">
+                        <div className="lumina-mini-score" style={{ ["--pct" as string]: pct }}>
+                          <span className="relative z-10 text-[20px] font-normal tracking-[-0.05em] text-[#181818] tabular-nums">
+                            {pct}<span className="text-[11px]">%</span>
+                          </span>
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-[16px] font-normal text-[#181818] truncate">
+                            {m.internship_title}
+                          </div>
+                          <div className="text-[12px] text-[#686866] mt-0.5 tabular-nums">
+                            Exact {Math.round(m.deterministic_score * 100)}% · Bonus +{Math.round(m.verification_bonus * 100)}%
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="py-10 text-center text-[13px] text-[#686866]">
+                  No ranked matches available yet.
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Unified Verified Skill Inventory & Provenance Dossier */}
+          <div className="lumina-ref-card p-6 sm:p-7 space-y-4">
+            <div className="flex items-center justify-between border-b border-[#CDDED9] pb-3">
+              <div className="text-[12px] uppercase tracking-[0.08em] text-[#036873] font-semibold flex items-center gap-2">
+                <span className="h-1.5 w-1.5 rounded-full bg-[#036873]" />
+                <span>VERIFIED SKILL INVENTORY ({allSkills.length})</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigateTab?.("placements_internships")}
+                className="text-[12.5px] text-[#036873] hover:underline bg-transparent border-0 cursor-pointer"
+              >
+                All matches ({allMatchesList.length}) →
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-2.5 pt-1">
+              {allSkills.map((skill) => (
+                <SkillBadge key={skill.id} name={skill.canonical_name} tier={skill.verification_tier} />
+              ))}
+            </div>
+          </div>
+
+          <UnifiedCandidateProfile token={token} refreshKey={evidenceRefresh} hideSummaryMetrics />
+
+          <EvidenceLifecycle
+            token={token}
+            refreshKey={evidenceRefresh}
+            onChanged={() => {
+              setEvidenceRefresh((v) => v + 1);
+              void loadData();
+            }}
+          />
+        </div>
+      )}
+
+      {/* 1. UNIFIED OVERVIEW — DARK MODE (Unchanged) */}
+      {resolvedRoute === "overview" && isDarkMode && (
         <div className="space-y-8">
           {/* Readiness Dossier Header Box */}
           <div className="border border-[#E5E1D8] bg-[#FFFFFF] p-6 sm:p-8 rounded-[16px] flex flex-col md:flex-row md:items-center justify-between gap-8 shadow-[0_8px_30px_rgba(17,24,39,0.04)]">

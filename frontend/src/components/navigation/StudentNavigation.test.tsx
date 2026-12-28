@@ -132,8 +132,9 @@ describe("StudentHeader navigation architecture", () => {
       "Skill Assessment",
       "Learning Hub",
       "Aptitude",
-      "Soft Skills",
     ]);
+    expect(secondaryNav).toHaveClass("reference-secondary-nav");
+    expect(secondaryNav.querySelector(".nav-slider")).toBeInTheDocument();
 
     expect(within(secondaryNav).getByRole("button", { name: "Skill Gaps & Goals" })).toHaveAttribute(
       "aria-current",
