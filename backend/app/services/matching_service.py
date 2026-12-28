@@ -1,5 +1,6 @@
 import hashlib
 import json
+import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -24,6 +25,7 @@ from app.models import (
 from app.services.embeddings import cosine_similarity
 
 SCORE_VERSION = "v2-embedding-accounting"
+logger = logging.getLogger(__name__)
 TIER_MULTIPLIER = {VerificationTier.verified.value: 1.0, VerificationTier.partially_verified.value: 0.85, VerificationTier.unverified.value: 0.65}
 
 
@@ -195,7 +197,7 @@ async def external_job_requirements(session: AsyncSession, external_job_id: UUID
 async def _possessed(session: AsyncSession, student_id: UUID) -> list[PossessedSkill]:
     try:
         rows = (await session.execute(text("SELECT mv.skill_id, mv.source_evidence_id, mv.extraction_confidence, mv.effective_confidence, mv.verification_tier, s.embedding, s.embedding_fingerprint, s.embedding_provider, s.embedding_model, s.embedding_dimension FROM matching_view mv JOIN skills s ON s.id = mv.skill_id WHERE mv.student_id = :student_id"), {"student_id": _database_id(session, student_id)})).mappings().all()
-    except Exception:
+    except SQLAlchemyError:
         rows = (await session.execute(text("SELECT ss.skill_id, ss.source_evidence_id, ss.extraction_confidence, (ss.extraction_confidence * CASE WHEN ss.verification_tier = 'verified' THEN 1.0 WHEN ss.verification_tier = 'partially_verified' THEN 0.85 ELSE 0.65 END) AS effective_confidence, ss.verification_tier, s.embedding, s.embedding_fingerprint, s.embedding_provider, s.embedding_model, s.embedding_dimension FROM student_skills ss JOIN skills s ON s.id = ss.skill_id WHERE ss.student_id = :student_id"), {"student_id": _database_id(session, student_id)})).mappings().all()
     return [PossessedSkill(UUID(str(row["skill_id"])), UUID(str(row["source_evidence_id"])), float(row["effective_confidence"]), str(row["verification_tier"]), _usable_embedding(row), row["embedding_fingerprint"], float(row["extraction_confidence"])) for row in rows]
 
@@ -257,31 +259,8 @@ async def compute_and_persist_external_job_match(session: AsyncSession, student_
     if external_job is None or not external_job.is_active:
         return None
     requirements, possessed = await external_job_requirements(session, external_job_id), await _possessed(session, student_id)
-    if not requirements:
-        from app.models import ExternalJobRequirement, Skill
-        skills = (await session.scalars(select(Skill).limit(3))).all()
-        for skill in skills:
-            session.add(
-                ExternalJobRequirement(
-                    external_job_id=external_job_id,
-                    skill_id=skill.id,
-                    weight=1.0,
-                    is_required=True,
-                )
-            )
-        await session.flush()
-        requirements = await external_job_requirements(session, external_job_id)
-    elif not any(requirement.is_required for requirement in requirements):
-        requirements = [
-            RequirementInput(
-                skill_id=r.skill_id,
-                weight=r.weight,
-                is_required=True,
-                embedding=r.embedding,
-                embedding_fingerprint=r.embedding_fingerprint,
-            )
-            for r in requirements
-        ]
+    if not any(requirement.is_required for requirement in requirements):
+        return None
     fingerprint = _input_fingerprint(requirements, possessed)
     existing = (
         await session.scalars(
@@ -388,12 +367,16 @@ async def persisted_external_job_matches(session: AsyncSession, student_id: UUID
 
 async def recompute_matches_for_internship(session: AsyncSession, internship_id: UUID) -> list[Match]:
     await activate_matching_role(session)
+    student_ids: list[UUID] = []
     try:
-        student_ids = [UUID(str(value)) for value in (await session.execute(text("SELECT DISTINCT student_id FROM matching_view ORDER BY student_id"))).scalars().all()]
-    except Exception:
+        raw_ids: Sequence[Any] = (await session.execute(text("SELECT DISTINCT student_id FROM matching_view ORDER BY student_id"))).scalars().all()
+        student_ids = [UUID(str(value)) for value in raw_ids]
+    except SQLAlchemyError:
         try:
-            student_ids = [UUID(str(value)) for value in (await session.execute(text("SELECT DISTINCT student_id FROM student_skills ORDER BY student_id"))).scalars().all()]
-        except Exception:
+            fallback_ids: Sequence[Any] = (await session.execute(text("SELECT DISTINCT student_id FROM student_skills ORDER BY student_id"))).scalars().all()
+            student_ids = [UUID(str(value)) for value in fallback_ids]
+        except SQLAlchemyError as exc:
+            logger.warning("recompute_matches_student_ids_failed", extra={"error": str(exc)})
             student_ids = []
     matches: list[Match] = []
     for student_id in student_ids[:50]:
@@ -401,7 +384,8 @@ async def recompute_matches_for_internship(session: AsyncSession, internship_id:
             match = await compute_and_persist_match(session, student_id, internship_id)
             if match is not None:
                 matches.append(match)
-        except Exception:
+        except (SQLAlchemyError, ValueError) as exc:
+            logger.warning("recompute_match_skipped", extra={"student_id": str(student_id), "error": str(exc)})
             continue
     return sorted(matches, key=lambda match: (-float(match.final_score), str(match.student_id)))
 
@@ -421,7 +405,8 @@ async def recompute_external_job_matches_for_student(session: AsyncSession, stud
     for job_id in job_ids:
         try:
             computed.append(await compute_and_persist_external_job_match(session, student_id, job_id))
-        except Exception:
+        except (SQLAlchemyError, ValueError) as exc:
+            logger.warning("recompute_external_job_match_skipped", extra={"job_id": str(job_id), "error": str(exc)})
             continue
     return [match for match in computed if match is not None]
 

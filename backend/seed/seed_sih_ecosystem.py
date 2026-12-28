@@ -3,6 +3,9 @@ import asyncio
 import uuid
 from datetime import UTC, datetime, timedelta
 
+from sqlalchemy import select
+
+from app.core.config import get_settings
 from app.core.db import SessionLocal
 from app.core.security import hash_password
 from app.models import (
@@ -41,7 +44,6 @@ from app.models import (
     VerificationTier,
 )
 from app.services.matching_service import recompute_matches_for_internship
-from sqlalchemy import select
 
 _NOW = datetime.now(UTC)
 DEMO_PASSWORD_HASH = hash_password("demo123")
@@ -54,7 +56,16 @@ async def _ensure_account_email(session, email: str, account_id: uuid.UUID, role
         await session.flush()
 
 
+def _assert_demo_environment() -> None:
+    settings = get_settings()
+    if settings.environment not in {"demo", "test"}:
+        raise RuntimeError(
+            "SIH demo ecosystem fixtures may only be seeded with APP_ENV=demo or APP_ENV=test."
+        )
+
+
 async def seed_sih_ecosystem():
+    _assert_demo_environment()
     async with SessionLocal() as session:
         # 1. Seed Assessments
         existing_assessment = (await session.scalars(select(Assessment))).first()
@@ -1058,7 +1069,6 @@ async def seed_sih_ecosystem():
                 session.add(st)
                 await session.flush()
             else:
-                st.password_hash = DEMO_PASSWORD_HASH
                 st.full_name = cand["full_name"]
                 st.university = cand["university"]
                 st.recruiter_evidence_consent = True
@@ -1127,7 +1137,6 @@ async def seed_sih_ecosystem():
             session.add(rec_demo)
             await session.flush()
         else:
-            rec_demo.password_hash = DEMO_PASSWORD_HASH
             rec_demo.company_name = "TechNova AI Solutions"
             await session.flush()
         await _ensure_account_email(session, rec_demo.email, rec_demo.id, Role.recruiter)
@@ -1142,7 +1151,6 @@ async def seed_sih_ecosystem():
             session.add(rec_ex)
             await session.flush()
         else:
-            rec_ex.password_hash = DEMO_PASSWORD_HASH
             await session.flush()
         await _ensure_account_email(session, rec_ex.email, rec_ex.id, Role.recruiter)
 
@@ -1257,7 +1265,6 @@ async def seed_sih_ecosystem():
             session.add(fac_demo)
             await session.flush()
         else:
-            fac_demo.password_hash = DEMO_PASSWORD_HASH
             await session.flush()
 
         # Refresh the judge-facing faculty passport on every seed run so an
@@ -2306,7 +2313,6 @@ $$\\text{Final Score} = \\text{clamp}(0.65 \\cdot D + 0.25 \\cdot S + 0.10 \\cdo
             session.add(inst_demo)
             await session.flush()
         else:
-            inst_demo.password_hash = DEMO_PASSWORD_HASH
             inst_demo.institution_name = "National Institute of Technology Demo University"
             inst_demo.departments = ["Computer Science", "Information Technology", "Electronics", "Mechanical"]
             await session.flush()
@@ -2325,7 +2331,6 @@ $$\\text{Final Score} = \\text{clamp}(0.65 \\cdot D + 0.25 \\cdot S + 0.10 \\cdo
             session.add(inst_dean)
             await session.flush()
         else:
-            inst_dean.password_hash = DEMO_PASSWORD_HASH
             await session.flush()
         await _ensure_account_email(session, inst_dean.email, inst_dean.id, Role.institution)
 

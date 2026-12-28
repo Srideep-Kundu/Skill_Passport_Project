@@ -5,6 +5,7 @@ Revises: 0027_preferred_locale
 """
 
 import sqlalchemy as sa
+
 from alembic import op
 
 revision = "0028_remove_retired_locales"

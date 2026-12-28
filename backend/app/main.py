@@ -47,6 +47,7 @@ from app.api import (
     resumes,
     skill_gaps,
     skills,
+    social,
     teams,
 )
 from app.core.config import get_settings
@@ -83,21 +84,9 @@ async def lifespan(app: FastAPI):
                 from seed.seed_skills import seed_skills
                 try:
                     await seed_skills()
-                except Exception as e:
+                except (SQLAlchemyError, RuntimeError, OSError, ValueError) as e:
                     logger.info("seed_skills_notice", extra={"detail": str(e)})
-
-                try:
-                    from seed.seed_demo_data import seed_demo_data
-                    await seed_demo_data()
-                except Exception as e:
-                    logger.info("seed_demo_data_notice", extra={"detail": str(e)})
-
-                try:
-                    from seed.seed_sih_ecosystem import seed_sih_ecosystem
-                    await seed_sih_ecosystem()
-                except Exception as e:
-                    logger.info("seed_sih_ecosystem_notice", extra={"detail": str(e)})
-            except Exception as seed_err:
+            except (ImportError, SQLAlchemyError, RuntimeError, OSError) as seed_err:
                 logger.info("seed_notice", extra={"detail": str(seed_err)})
     except Exception as _startup_exc:  # noqa: BLE001 - preserve teammate fail-soft startup behavior
         logger.warning(
@@ -135,6 +124,8 @@ app.include_router(recruiter_analytics.router)
 uploads_dir = Path("/app/uploads") if Path("/app/uploads").exists() else Path("./uploads")
 uploads_dir.mkdir(parents=True, exist_ok=True)
 (uploads_dir / "videos").mkdir(parents=True, exist_ok=True)
+(uploads_dir / "avatars").mkdir(parents=True, exist_ok=True)
+(uploads_dir / "social_media").mkdir(parents=True, exist_ok=True)
 app.mount("/uploads", StaticFiles(directory=str(uploads_dir)), name="uploads")
 app.include_router(automation_policies.router)
 app.include_router(automation_policies.queue_router)
@@ -153,6 +144,7 @@ app.include_router(applications.router)
 app.include_router(project_assessments.router)
 app.include_router(proctoring.router)
 app.include_router(teams.router)
+app.include_router(social.router)
 app.include_router(admin.router)
 
 
@@ -207,7 +199,7 @@ async def safe_unhandled_exception(request: Request, exc: Exception) -> JSONResp
     )
     return JSONResponse(
         status_code=500,
-        content={"detail": f"Server error: {type(exc).__name__}: {exc}", "request_id": request_id_context.get()},
+        content={"detail": "Internal server error", "request_id": request_id_context.get()},
     )
 
 

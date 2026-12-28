@@ -5,6 +5,7 @@ Revises: 0023_digilocker_credentials
 """
 
 import sqlalchemy as sa
+
 from alembic import op
 
 revision = "0024_faculty_hub"

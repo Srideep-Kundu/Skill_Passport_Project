@@ -3,15 +3,15 @@ import { BadgeCheck, AlertCircle, HelpCircle } from "lucide-react";
 import type { VerificationTier } from "../api";
 
 const tierStyles: Record<VerificationTier, string> = {
-  verified: "bg-[rgba(79,111,90,0.10)] text-[#4F6F5A] border-[rgba(79,111,90,0.25)]",
-  partially_verified: "bg-[rgba(166,124,58,0.10)] text-[#A67C3A] border-[rgba(166,124,58,0.25)]",
-  unverified: "bg-[#F7F5F0] text-[#64748B] border-[#E5E1D8]",
+  verified: "bg-[var(--success-bg)] text-[var(--success)] border-[var(--success)]/30",
+  partially_verified: "bg-[var(--warning-bg)] text-[var(--warning)] border-[var(--warning)]/30",
+  unverified: "bg-[var(--surface)] text-[var(--text-muted)] border-[var(--border)]",
 };
 
 const tierIcons: Record<VerificationTier, ReactNode> = {
-  verified: <BadgeCheck className="h-3 w-3 text-[#4F6F5A] shrink-0" aria-hidden="true" />,
-  partially_verified: <AlertCircle className="h-3 w-3 text-[#A67C3A] shrink-0" aria-hidden="true" />,
-  unverified: <HelpCircle className="h-3 w-3 text-[#64748B] shrink-0" aria-hidden="true" />,
+  verified: <BadgeCheck className="h-3 w-3 text-[var(--success)] shrink-0" aria-hidden="true" />,
+  partially_verified: <AlertCircle className="h-3 w-3 text-[var(--warning)] shrink-0" aria-hidden="true" />,
+  unverified: <HelpCircle className="h-3 w-3 text-[var(--text-muted)] shrink-0" aria-hidden="true" />,
 };
 
 export function SkillBadge({ name, tier }: { name?: string; tier: VerificationTier }) {

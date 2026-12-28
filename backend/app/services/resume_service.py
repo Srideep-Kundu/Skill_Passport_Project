@@ -1,6 +1,7 @@
 """Safe local resume storage, deterministic text extraction, and evidence conversion."""
 import hashlib
 import io
+import logging
 import re
 import zipfile
 from dataclasses import dataclass
@@ -13,6 +14,7 @@ from docx import Document
 from pypdf import PdfReader
 from pypdf.errors import PdfReadError
 from sqlalchemy import func, select, update
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -293,11 +295,13 @@ async def convert_resume_to_evidence(session: AsyncSession, document: ResumeDocu
         await create_extraction_job(session, evidence)
         created.append(evidence.id)
     await session.commit()
+    logger = logging.getLogger(__name__)
     for evidence_id in created:
         try:
             from app.services.extraction_service import extract_evidence
             await extract_evidence(session, evidence_id)
-        except Exception:
+        except (SQLAlchemyError, RuntimeError, ValueError, OSError) as exc:
+            logger.warning("inline_resume_extraction_deferred", extra={"evidence_id": str(evidence_id), "error": str(exc)})
             await enqueue_extraction(session, evidence_id)
     return created
 

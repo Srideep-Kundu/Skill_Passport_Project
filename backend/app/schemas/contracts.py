@@ -1,5 +1,5 @@
-from datetime import UTC, datetime, timezone
-from typing import Any, Generic, Literal, TypeVar
+from datetime import UTC, datetime
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, field_validator
@@ -31,6 +31,41 @@ class PreferredLocaleUpdate(APIModel):
 
 class AccountPreferenceResponse(APIModel):
     preferred_locale: str | None = None
+
+
+class AccountProfileUpdate(APIModel):
+    full_name: str | None = Field(default=None, min_length=1, max_length=200)
+    university: str | None = Field(default=None, max_length=255)
+    graduation_year: int | None = Field(default=None, ge=2000, le=2100)
+    company_name: str | None = Field(default=None, min_length=1, max_length=255)
+
+    @field_validator("full_name")
+    @classmethod
+    def validate_full_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Full name cannot be empty")
+        return cleaned
+
+    @field_validator("university")
+    @classmethod
+    def validate_university(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        return cleaned or None
+
+    @field_validator("company_name")
+    @classmethod
+    def validate_company_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Company name cannot be empty")
+        return cleaned
 
 
 import re
@@ -541,10 +576,7 @@ class ExternalJobSyncAllResponse(APIModel):
     synced_at: datetime
 
 
-ItemT = TypeVar("ItemT")
-
-
-class PaginatedResponse(APIModel, Generic[ItemT]):
+class PaginatedResponse[ItemT](APIModel):
     page: int
     page_size: int
     total: int

@@ -1,5 +1,4 @@
 """Tests for Institution Portal Faculty Video Masterclasses & Teacher Value Ranking."""
-import uuid
 import httpx
 import pytest
 import pytest_asyncio
@@ -165,3 +164,28 @@ async def test_institution_faculty_video_contributions_and_value_ranking(
     assert second_teacher["value_rank"] == 2
     assert len(second_teacher["videos"]) == 1
     assert second_teacher["videos"][0]["title"] == "Distributed Caching with Redis"
+
+    # 3. Cross-tenant isolation: a separate institution with no videos must receive empty results
+    async with factory() as session:
+        other_inst = Institution(
+            email="dean@other-inst.edu",
+            password_hash=hash_password("DemoPass123"),
+            institution_name="National Institute of Technology",
+            institution_code="NIT-OTHER-99",
+            state="Tamil Nadu",
+            departments=["Computer Science"],
+        )
+        session.add(other_inst)
+        await session.commit()
+        other_id = other_inst.id
+
+    other_token = create_access_token(other_id, Role.institution)
+    other_res = await client.get(
+        "/institution/faculty-videos",
+        headers={"Authorization": f"Bearer {other_token}"},
+    )
+    assert other_res.status_code == 200
+    other_data = other_res.json()
+    assert other_data["total_videos"] == 0
+    assert other_data["faculty_contributions"] == []
+    assert other_data["all_videos"] == []

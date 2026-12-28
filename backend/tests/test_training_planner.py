@@ -4,6 +4,9 @@ from datetime import UTC, datetime, timedelta
 import httpx
 import pytest
 import pytest_asyncio
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+
 from app.core.db import Base, create_matching_view, get_session
 from app.core.security import create_access_token, hash_password
 from app.main import app
@@ -16,8 +19,6 @@ from app.models import (
     StudentSkill,
     TrainingOutcomeMetric,
 )
-from sqlalchemy import func, select
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 
 @pytest_asyncio.fixture

@@ -24,8 +24,15 @@ import { EvidenceLifecycle } from "../components/EvidenceLifecycle";
 import { ExternalJobs } from "../components/ExternalJobs";
 import { lazy, Suspense } from "react";
 import { SkillBadge } from "../components/SkillBadge";
+import { LanguageSelector } from "../localization/LanguageSelector";
 import { EditorialPageHeader, MetricReadout, LiquidGlassButton } from "../components/ui/EditorialPrimitives";
-import type { StudentTab } from "../App";
+import {
+  getStudentRouteMeta,
+  resolveStudentRoute,
+  type StudentTab,
+} from "../navigation/studentNavigation";
+import { useTheme } from "../theme/ThemeContext";
+import { LiquidEmberCanvas } from "../components/ui/LiquidEmberCanvas";
 
 const InternshipMatches = lazy(async () => ({
   default: (await import("../components/InternshipMatches")).InternshipMatches,
@@ -60,84 +67,24 @@ const PlacementDrives = lazy(async () => ({
 const CollaborationHub = lazy(async () => ({
   default: (await import("../components/CollaborationHub")).CollaborationHub,
 }));
-
-const headerContentMap: Record<StudentTab, { title: string; subtitle: string; category: string }> = {
-  overview: {
-    category: "STUDENT / 01",
-    title: "Your career, made visible.",
-    subtitle: "Every passport skill traces to concrete evidence records and deterministic matching.",
-  },
-  passport: {
-    category: "STUDENT / 02",
-    title: "Unified Lumina Intel Passport",
-    subtitle: "Consolidated verifiable skill records, cryptographic evidence graph, and verified competencies.",
-  },
-  project_assessments: {
-    category: "STUDENT / 04",
-    title: "Skill & Project Assessments",
-    subtitle: "Complete recruiter-assigned GitHub repository evaluations and standardized diagnostic tests.",
-  },
-  gaps: {
-    category: "STUDENT / 03",
-    title: "Career Goals & Skill Gap Analysis",
-    subtitle: "Compare your verified passport against target roles to identify critical missing competencies.",
-  },
-  assessments: {
-    category: "STUDENT / 04",
-    title: "Skill & Project Assessments",
-    subtitle: "Complete recruiter-assigned GitHub repository evaluations and standardized diagnostic tests.",
-  },
-  learning: {
-    category: "STUDENT / 05",
-    title: "Adaptive Learning Hub",
-    subtitle: "Curated coursework and resources directly addressing your career readiness gaps.",
-  },
-  placements: {
-    category: "STUDENT / 06",
-    title: "Campus Placement Drives",
-    subtitle: "Apply directly to verified institutional placement opportunities with full evidence portfolios.",
-  },
-  collaborations: {
-    category: "STUDENT / 07",
-    title: "Mentorship & Collaborative Ecosystem",
-    subtitle: "Book 1-on-1 industry mentorship slots and enter innovation challenges.",
-  },
-  evidence: {
-    category: "STUDENT / 08",
-    title: "Evidence & Verification Engine",
-    subtitle: "Upload project repositories, certifications, and code artifacts to extract validated skills.",
-  },
-  github: {
-    category: "STUDENT / 09",
-    title: "GitHub Verification & Audit",
-    subtitle: "Cryptographic commit hash audits, code ownership proof, and contribution verification.",
-  },
-  discovery: {
-    category: "STUDENT / 10",
-    title: "Job Discovery Market",
-    subtitle: "Intelligent job search automation, background polling, and recruiter evidence controls.",
-  },
-  teams: {
-    category: "STUDENT / 11",
-    title: "Deterministic Team Formation",
-    subtitle: "Assemble balanced engineering teams based on verifiable complementary skill coverage.",
-  },
-  matches: {
-    category: "STUDENT / 12",
-    title: "Ranked Internship Opportunities",
-    subtitle: "Audit match scores, exact taxonomical overlaps, and semantic embedding proximity.",
-  },
-};
+const SocialWorkspace = lazy(async () => ({
+  default: (await import("../components/social/SocialWorkspace")).SocialWorkspace,
+}));
 
 export function StudentDashboard({
   token,
+  studentId,
   activeTab = "overview",
   onNavigateTab,
+  refreshTrigger = 0,
 }: {
   token: string;
+  studentId?: string;
   activeTab?: StudentTab;
   onNavigateTab?: (tab: StudentTab) => void;
+  refreshTrigger?: number;
 }) {
+  const { isDarkMode } = useTheme();
   const [passport, setPassport] = useState<Passport | null>(null);
   const [matches, setMatches] = useState<StudentMatch[] | null>(null);
   const [candidateProfile, setCandidateProfile] = useState<CandidateProfile | null>(null);
@@ -147,8 +94,22 @@ export function StudentDashboard({
   const [recruiterConsent, setRecruiterConsent] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [resolvedStudentId, setResolvedStudentId] = useState<string>(studentId || "");
 
   const [evidenceRefresh, setEvidenceRefresh] = useState(0);
+
+  useEffect(() => {
+    if (studentId) {
+      setResolvedStudentId(studentId);
+    }
+  }, [studentId]);
+
+  useEffect(() => {
+    const route = resolveStudentRoute(activeTab);
+    if (!studentId && !resolvedStudentId && route.startsWith("social_")) {
+      api.getMe(token).then((me) => setResolvedStudentId(me.id)).catch(() => undefined);
+    }
+  }, [activeTab, resolvedStudentId, studentId, token]);
 
   const loadData = useCallback(async () => {
     setError(null);
@@ -187,7 +148,10 @@ export function StudentDashboard({
 
   useEffect(() => {
     void loadData();
-  }, [loadData]);
+    if (refreshTrigger > 0) {
+      setEvidenceRefresh((v) => v + 1);
+    }
+  }, [loadData, refreshTrigger]);
 
   const [recomputingInternshipMatches, setRecomputingInternshipMatches] = useState(false);
 
@@ -266,34 +230,301 @@ export function StudentDashboard({
     Bonus: Math.round(m.verification_bonus * 100),
   }));
 
-  const headerInfo = headerContentMap[activeTab] || headerContentMap.overview;
+  const resolvedRoute = resolveStudentRoute(activeTab);
+  const routeMeta = getStudentRouteMeta(resolvedRoute);
+
+  if (routeMeta.isBlankFeature) {
+    return (
+      <section
+        data-testid={`blank-feature-${resolvedRoute}`}
+        aria-label={routeMeta.label}
+        className="min-h-[420px] w-full"
+      />
+    );
+  }
 
   return (
     <div className="relative w-full space-y-8">
-      {/* Global Editorial Page Header */}
+      {/* Global Editorial Page Header (Dark Mode or non-Overview tabs) */}
+      {(isDarkMode || resolvedRoute !== "overview") && (
       <EditorialPageHeader
-        category={headerInfo.category}
-        title={headerInfo.title}
-        subtitle={headerInfo.subtitle}
+        category={routeMeta.category}
+        title={routeMeta.title}
+        subtitle={routeMeta.subtitle}
         lastUpdated="Active Compute"
         action={
-          <button
-            type="button"
-            onClick={() => void toggleConsent()}
-            className={`inline-flex items-center gap-2 rounded-full px-4 py-2 font-mono text-xs border transition-all cursor-pointer ${
-              recruiterConsent
-                ? "border-[#4F6F5A]/40 bg-[rgba(79,111,90,0.10)] text-[#4F6F5A] font-semibold"
-                : "border-[#E5E1D8] bg-[#FFFFFF] text-[#64748B] hover:text-[#111827]"
-            }`}
-          >
-            <ShieldCheck className="h-3.5 w-3.5" />
-            <span>{recruiterConsent ? "Evidence: Shared" : "Evidence: Restricted"}</span>
-          </button>
+          !resolvedRoute.startsWith("social_") ? (
+            <button
+              type="button"
+              onClick={() => void toggleConsent()}
+              className={`inline-flex items-center gap-2 rounded-full px-4 py-2 font-mono text-xs border transition-all cursor-pointer ${recruiterConsent
+                  ? "border-[#4F6F5A]/40 bg-[rgba(79,111,90,0.10)] text-[#4F6F5A] font-semibold"
+                  : "border-[#E5E1D8] bg-[#FFFFFF] text-[#64748B] hover:text-[#111827]"
+                }`}
+            >
+              <ShieldCheck className="h-3.5 w-3.5" />
+              <span>{recruiterConsent ? "Evidence: Shared" : "Evidence: Restricted"}</span>
+            </button>
+          ) : undefined
         }
       />
+      )}
 
-      {/* 1. OVERVIEW TAB: ANALYTICAL DOSSIER */}
-      {activeTab === "overview" && (
+      {/* 1. UNIFIED OVERVIEW — LIGHT MODE REFERENCE HERO & ANALYTICS */}
+      {resolvedRoute === "overview" && !isDarkMode && (
+        <div className="space-y-8">
+          {/* Reference Hero Band: Giant Title + Pill CTAs | Thin Ring Gauge | Right Hairline KPIs */}
+          <section className="grid grid-cols-1 lg:grid-cols-[1.25fr_auto_auto] gap-8 lg:gap-12 items-center pt-2 pb-4">
+            <div className="space-y-4">
+              <h1
+                className="text-[clamp(44px,5.4vw,76px)] font-normal leading-[0.96] tracking-[-0.06em] uppercase text-[#181818]"
+                style={{ fontFamily: "var(--type)" }}
+              >
+                Career
+                <br />
+                Overview
+              </h1>
+              <p className="text-[14.5px] text-[#536664] max-w-[440px]">
+                Every skill backed by proof. {totalSkillsCount} skills · {verifiedSkillsCount} verified
+              </p>
+              <div className="flex flex-wrap items-center gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab?.("profile_evidence")}
+                  className="lumina-upload-pill"
+                >
+                  <span className="pill-orb" aria-hidden="true">↑</span>
+                  <span>Upload Evidence</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab?.("placements_internships")}
+                  className="lumina-liquid-pill overflow-hidden"
+                >
+                  <LiquidEmberCanvas />
+                  <span className="relative z-10">View Ranked Matches</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Center-Right: Thin Circular Progress Gauge */}
+            <div
+              className="lumina-big-gauge justify-self-center"
+              style={{ ["--pct" as string]: topMatchScore > 0 ? topMatchScore : completenessPercent }}
+              aria-label={`Top readiness score ${topMatchScore > 0 ? topMatchScore : completenessPercent}%`}
+            >
+              <div className="relative z-10 text-center">
+                <div
+                  className="text-[clamp(48px,4.8vw,68px)] font-normal leading-none tracking-[-0.07em] text-[#181818] tabular-nums"
+                  style={{ fontFamily: "var(--type)" }}
+                >
+                  {topMatchScore > 0 ? topMatchScore : completenessPercent}
+                  <span className="text-[0.45em] align-middle ml-0.5">%</span>
+                </div>
+                <div className="text-[12px] text-[#686866] leading-snug mt-2 max-w-[100px] mx-auto">
+                  Top readiness score
+                </div>
+              </div>
+            </div>
+
+            {/* Far Right: Minimalist Stacked KPIs */}
+            <div className="flex flex-row lg:flex-col gap-6 lg:gap-4 lg:min-w-[150px] flex-wrap">
+              <div className="pb-3 lg:border-b lg:border-[#CDDED9]">
+                <div className="text-[11.5px] text-[#686866]">Verification ratio</div>
+                <div className="text-[28px] font-normal tracking-[-0.05em] text-[#181818] tabular-nums leading-tight">
+                  {verifiedRatio}
+                  <span className="text-[15px] ml-0.5">%</span>
+                </div>
+              </div>
+              <div className="pb-3 lg:border-b lg:border-[#CDDED9]">
+                <div className="text-[11.5px] text-[#686866]">Verified evidence</div>
+                <div className="text-[28px] font-normal tracking-[-0.05em] text-[#181818] tabular-nums leading-tight">
+                  {verifiedSkillsCount} <span className="text-[#686866] text-[18px]">/ {totalSkillsCount}</span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => void toggleConsent()}
+                className="inline-flex items-center gap-2 text-[12.5px] text-[#181818] bg-transparent border-0 p-0 cursor-pointer hover:text-[#036873]"
+              >
+                <span
+                  className={`h-2 w-2 rounded-full ${recruiterConsent ? "bg-[#036873]" : "bg-[#9CA3AF]"}`}
+                  aria-hidden="true"
+                />
+                <span>{recruiterConsent ? "Evidence shared" : "Evidence restricted"}</span>
+              </button>
+            </div>
+          </section>
+
+          {/* 5-Column Hairline KPI Strip */}
+          <div className="lumina-metric-strip grid-cols-2 lg:grid-cols-5">
+            <div>
+              <div className="text-[12px] text-[#686866]">Profile completeness</div>
+              <div className="text-[42px] font-normal tracking-[-0.06em] text-[#181818] tabular-nums leading-[1.08] my-2">
+                {completenessPercent}<span className="text-[22px] ml-0.5">%</span>
+              </div>
+              <div className="text-[11.5px] text-[#686866]">{passedCount} of 5 checkpoints</div>
+            </div>
+            <div>
+              <div className="text-[12px] text-[#686866]">TOTAL SKILLS</div>
+              <div className="text-[42px] font-normal tracking-[-0.06em] text-[#181818] tabular-nums leading-[1.08] my-2">
+                {totalSkillsCount}
+              </div>
+              <div className="text-[11.5px] text-[#686866]">From evidence</div>
+            </div>
+            <div>
+              <div className="text-[12px] text-[#686866]">VERIFIED SKILLS</div>
+              <div className="text-[42px] font-normal tracking-[-0.06em] text-[#181818] tabular-nums leading-[1.08] my-2">
+                {verifiedSkillsCount}
+              </div>
+              <div className="text-[11.5px] text-[#686866]">{verifiedRatio}% verified</div>
+            </div>
+            <div>
+              <div className="text-[12px] text-[#686866]">High-fit matches</div>
+              <div className="text-[42px] font-normal tracking-[-0.06em] text-[#181818] tabular-nums leading-[1.08] my-2">
+                {strongMatchesCount}
+              </div>
+              <div className="text-[11.5px] text-[#686866]">{discoveries.length} market opportunities</div>
+            </div>
+            <div>
+              <div className="text-[12px] text-[#686866]">Pending actions</div>
+              <div className="text-[42px] font-normal tracking-[-0.06em] text-[#181818] tabular-nums leading-[1.08] my-2">
+                {pendingReviewsCount}
+              </div>
+              <div className="text-[11.5px] text-[#686866]">Applications & queue</div>
+            </div>
+          </div>
+
+          {/* 2-Column Rounded Porcelain Reference Cards */}
+          <div className="grid grid-cols-1 lg:grid-cols-[1.35fr_1fr] gap-5">
+            {/* Skill Coverage Horizontal Progress Bars */}
+            <div className="lumina-ref-card p-6 sm:p-7 space-y-5">
+              <div className="flex items-center justify-between">
+                <h2 className="text-[20px] font-normal tracking-[-0.03em] text-[#181818]">
+                  Skill coverage
+                </h2>
+                <div className="flex items-center gap-3 text-[12px] text-[#686866]">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="h-2 w-2 rounded-full bg-[#BFE7E2]" /> Total
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 text-[#036873]">
+                    <span className="h-2 w-2 rounded-full bg-[#036873]" /> Verified
+                  </span>
+                </div>
+              </div>
+              {skillStrengthData.length ? (
+                <div className="space-y-4 pt-1">
+                  {skillStrengthData.map((row) => {
+                    const maxTotal = Math.max(1, ...skillStrengthData.map((d) => d.total));
+                    const totalPct = Math.round((row.total / maxTotal) * 100);
+                    const verPct = row.total ? Math.round((row.verified / maxTotal) * 100) : 0;
+                    return (
+                      <div key={row.name} className="grid grid-cols-[96px_1fr_42px] items-center gap-4 text-[13px]">
+                        <span className="text-[#181818] truncate">{row.name}</span>
+                        <div className="space-y-1.5">
+                          <div className="h-2 w-full rounded-full bg-[#E9F3F0] overflow-hidden">
+                            <div
+                              className="h-full rounded-full bg-[#C9E8E3]"
+                              style={{ width: `${Math.max(8, totalPct)}%` }}
+                            />
+                          </div>
+                          <div className="h-2 w-full rounded-full bg-[#E9F3F0] overflow-hidden">
+                            <div
+                              className="h-full rounded-full bg-gradient-to-r from-[#2DA69A] to-[#036873]"
+                              style={{ width: `${row.verified > 0 ? Math.max(10, verPct) : 0}%` }}
+                            />
+                          </div>
+                        </div>
+                        <span className="text-right text-[12px] text-[#686866] tabular-nums">
+                          {row.verified}/{row.total}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="py-10 text-center text-[13px] text-[#686866]">
+                  No skill evidence registered yet.
+                </div>
+              )}
+            </div>
+
+            {/* Opportunity Scores Circular Ring Gauges */}
+            <div className="lumina-ref-card p-6 sm:p-7 space-y-5">
+              <div className="flex items-center justify-between">
+                <h2 className="text-[20px] font-normal tracking-[-0.03em] text-[#181818]">
+                  Opportunity scores
+                </h2>
+                <span className="text-[12px] text-[#686866]">Exact + bonus</span>
+              </div>
+              {allMatchesList.length ? (
+                <div className="space-y-4">
+                  {allMatchesList.slice(0, 4).map((m) => {
+                    const pct = Math.round(m.final_score * 100);
+                    return (
+                      <div key={m.id} className="flex items-center gap-4">
+                        <div className="lumina-mini-score" style={{ ["--pct" as string]: pct }}>
+                          <span className="relative z-10 text-[20px] font-normal tracking-[-0.05em] text-[#181818] tabular-nums">
+                            {pct}<span className="text-[11px]">%</span>
+                          </span>
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-[16px] font-normal text-[#181818] truncate">
+                            {m.internship_title}
+                          </div>
+                          <div className="text-[12px] text-[#686866] mt-0.5 tabular-nums">
+                            Exact {Math.round(m.deterministic_score * 100)}% · Bonus +{Math.round(m.verification_bonus * 100)}%
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="py-10 text-center text-[13px] text-[#686866]">
+                  No ranked matches available yet.
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Unified Verified Skill Inventory & Provenance Dossier */}
+          <div className="lumina-ref-card p-6 sm:p-7 space-y-4">
+            <div className="flex items-center justify-between border-b border-[#CDDED9] pb-3">
+              <div className="text-[12px] uppercase tracking-[0.08em] text-[#036873] font-semibold flex items-center gap-2">
+                <span className="h-1.5 w-1.5 rounded-full bg-[#036873]" />
+                <span>VERIFIED SKILL INVENTORY ({allSkills.length})</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigateTab?.("placements_internships")}
+                className="text-[12.5px] text-[#036873] hover:underline bg-transparent border-0 cursor-pointer"
+              >
+                All matches ({allMatchesList.length}) →
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-2.5 pt-1">
+              {allSkills.map((skill) => (
+                <SkillBadge key={skill.id} name={skill.canonical_name} tier={skill.verification_tier} />
+              ))}
+            </div>
+          </div>
+
+          <UnifiedCandidateProfile token={token} refreshKey={evidenceRefresh} hideSummaryMetrics />
+
+          <EvidenceLifecycle
+            token={token}
+            refreshKey={evidenceRefresh}
+            onChanged={() => {
+              setEvidenceRefresh((v) => v + 1);
+              void loadData();
+            }}
+          />
+        </div>
+      )}
+
+      {/* 1. UNIFIED OVERVIEW — DARK MODE (Unchanged) */}
+      {resolvedRoute === "overview" && isDarkMode && (
         <div className="space-y-8">
           {/* Readiness Dossier Header Box */}
           <div className="border border-[#E5E1D8] bg-[#FFFFFF] p-6 sm:p-8 rounded-[16px] flex flex-col md:flex-row md:items-center justify-between gap-8 shadow-[0_8px_30px_rgba(17,24,39,0.04)]">
@@ -312,12 +543,12 @@ export function StudentDashboard({
                 Your portfolio holds {totalSkillsCount} total skills, with {verifiedSkillsCount} cryptographically verified through repository activity and assessments.
               </p>
               <div className="pt-3 flex flex-wrap gap-3">
-                <LiquidGlassButton size="sm" onClick={() => onNavigateTab?.("evidence")}>
+                <LiquidGlassButton size="sm" onClick={() => onNavigateTab?.("profile_evidence")}>
                   Upload Evidence
                 </LiquidGlassButton>
                 <button
                   type="button"
-                  onClick={() => onNavigateTab?.("matches")}
+                  onClick={() => onNavigateTab?.("placements_internships")}
                   className="pill-btn-outline px-5 py-2 text-xs font-medium text-[#111827] cursor-pointer"
                 >
                   View Ranked Matches
@@ -384,20 +615,20 @@ export function StudentDashboard({
                 <div className="h-64 w-full pt-2">
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={skillStrengthData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                      <XAxis dataKey="name" tick={{ fontSize: 11, fill: "#64748B" }} stroke="#E5E1D8" />
-                      <YAxis tick={{ fontSize: 11, fill: "#64748B" }} stroke="#E5E1D8" allowDecimals={false} />
+                      <XAxis dataKey="name" tick={{ fontSize: 11, fill: isDarkMode ? "#969696" : "#796354" }} stroke={isDarkMode ? "#202020" : "#D8C6B9"} />
+                      <YAxis tick={{ fontSize: 11, fill: isDarkMode ? "#969696" : "#796354" }} stroke={isDarkMode ? "#202020" : "#D8C6B9"} allowDecimals={false} />
                       <Tooltip
                         contentStyle={{
-                          borderRadius: "12px",
+                          borderRadius: "10px",
                           fontSize: "12px",
-                          border: "1px solid #E5E1D8",
-                          backgroundColor: "#FFFFFF",
-                          color: "#111827",
-                          boxShadow: "0 8px 30px rgba(17,24,39,0.06)",
+                          border: isDarkMode ? "1px solid #303030" : "1px solid #D8C6B9",
+                          backgroundColor: isDarkMode ? "#050505" : "#FFFFFF",
+                          color: isDarkMode ? "#E8E6E3" : "#2B1A14",
+                          boxShadow: isDarkMode ? "0 4px 16px rgba(0, 0, 0, 0.30)" : "0 4px 16px rgba(43, 26, 20, 0.08)",
                         }}
                       />
-                      <Bar dataKey="total" name="Total Skills" fill="#111827" opacity={0.25} radius={[4, 4, 0, 0]} />
-                      <Bar dataKey="verified" name="Verified" fill="#B08D57" radius={[4, 4, 0, 0]} />
+                      <Bar dataKey="total" name="Total Skills" fill={isDarkMode ? "#C18A66" : "#E3AD83"} opacity={isDarkMode ? 0.55 : 0.85} radius={[4, 4, 0, 0]} />
+                      <Bar dataKey="verified" name="Verified" fill={isDarkMode ? "#A66B46" : "#B87333"} radius={[4, 4, 0, 0]} />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
@@ -420,21 +651,21 @@ export function StudentDashboard({
                 <div className="h-64 w-full pt-2">
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={matchChartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                      <XAxis dataKey="name" tick={{ fontSize: 11, fill: "#64748B" }} stroke="#E5E1D8" />
-                      <YAxis tick={{ fontSize: 11, fill: "#64748B" }} stroke="#E5E1D8" domain={[0, 100]} unit="%" />
+                      <XAxis dataKey="name" tick={{ fontSize: 11, fill: isDarkMode ? "#969696" : "#796354" }} stroke={isDarkMode ? "#202020" : "#D8C6B9"} />
+                      <YAxis tick={{ fontSize: 11, fill: isDarkMode ? "#969696" : "#796354" }} stroke={isDarkMode ? "#202020" : "#D8C6B9"} domain={[0, 100]} unit="%" />
                       <Tooltip
                         contentStyle={{
-                          borderRadius: "12px",
+                          borderRadius: "10px",
                           fontSize: "12px",
-                          border: "1px solid #E5E1D8",
-                          backgroundColor: "#FFFFFF",
-                          color: "#111827",
-                          boxShadow: "0 8px 30px rgba(17,24,39,0.06)",
+                          border: isDarkMode ? "1px solid #303030" : "1px solid #D8C6B9",
+                          backgroundColor: isDarkMode ? "#050505" : "#FFFFFF",
+                          color: isDarkMode ? "#E8E6E3" : "#2B1A14",
+                          boxShadow: isDarkMode ? "0 4px 16px rgba(0, 0, 0, 0.30)" : "0 4px 16px rgba(43, 26, 20, 0.08)",
                         }}
                       />
-                      <Bar dataKey="Exact" name="Exact Match" stackId="a" fill="#111827" />
-                      <Bar dataKey="Semantic" name="Semantic Match" stackId="a" fill="#64748B" />
-                      <Bar dataKey="Bonus" name="Verified Bonus" stackId="a" fill="#B08D57" />
+                      <Bar dataKey="Exact" name="Exact Match" stackId="a" fill={isDarkMode ? "#A66B46" : "#955025"} />
+                      <Bar dataKey="Semantic" name="Semantic Match" stackId="a" fill={isDarkMode ? "#C18A66" : "#B87333"} />
+                      <Bar dataKey="Bonus" name="Verified Bonus" stackId="a" fill={isDarkMode ? "#4ADE80" : "#754321"} />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
@@ -456,7 +687,7 @@ export function StudentDashboard({
                 </div>
                 <button
                   type="button"
-                  onClick={() => onNavigateTab?.("matches")}
+                  onClick={() => onNavigateTab?.("placements_internships")}
                   className="font-mono text-xs text-[#B08D57] hover:text-[#111827] font-medium transition-colors cursor-pointer"
                 >
                   View All ({allMatchesList.length}) →
@@ -540,12 +771,7 @@ export function StudentDashboard({
               )}
             </div>
           </div>
-        </div>
-      )}
-
-      {/* 2. PASSPORT TAB */}
-      {activeTab === "passport" && (
-        <div className="space-y-6">
+          {/* Unified Verified Skill Inventory & Provenance Dossier (merged from Lumina Intel) */}
           <div className="border border-[#E5E1D8] bg-[#FFFFFF] p-6 sm:p-8 rounded-[16px] space-y-4 shadow-[0_8px_30px_rgba(17,24,39,0.04)]">
             <div className="flex items-center justify-between border-b border-[#E5E1D8] pb-3">
               <div className="font-mono text-[11px] uppercase tracking-widest text-[#B08D57] font-semibold flex items-center gap-1.5">
@@ -560,12 +786,22 @@ export function StudentDashboard({
             </div>
           </div>
 
-          <UnifiedCandidateProfile token={token} refreshKey={evidenceRefresh} />
+          <UnifiedCandidateProfile token={token} refreshKey={evidenceRefresh} hideSummaryMetrics />
+
+          <EvidenceLifecycle
+            token={token}
+            refreshKey={evidenceRefresh}
+            onChanged={() => {
+              setEvidenceRefresh((v) => v + 1);
+              void loadData();
+            }}
+          />
         </div>
       )}
-      <Suspense fallback={<DashboardSkeleton />}>
-        {/* 3. EVIDENCE & RESUME TAB */}
-        {activeTab === "evidence" && (
+
+      <Suspense fallback={<DashboardSkeleton />}>
+        {/* 2. EVIDENCE & VERIFICATION ENGINE (PROFILE DROPDOWN -> EVIDENCE) */}
+        {resolvedRoute === "profile_evidence" && (
           <div className="space-y-8">
             <DigiLockerVerification
               token={token}
@@ -595,25 +831,16 @@ export function StudentDashboard({
                 void loadData();
               }}
             />
-            <EvidenceLifecycle
+            <GitHubVerification
               token={token}
-              refreshKey={evidenceRefresh}
-              onChanged={() => void loadData()}
+              evidence={passport?.evidence ?? []}
+              onVerified={() => void loadData()}
             />
           </div>
         )}
 
-        {/* 4. GITHUB VERIFICATION TAB */}
-        {activeTab === "github" && (
-          <GitHubVerification
-            token={token}
-            evidence={passport?.evidence ?? []}
-            onVerified={() => void loadData()}
-          />
-        )}
-
-        {/* 5. INTERNSHIP MATCHES TAB */}
-        {activeTab === "matches" && (
+        {/* 3. PLACEMENTS -> INTERNSHIPS */}
+        {resolvedRoute === "placements_internships" && (
           <div className="space-y-6">
             <div className="flex justify-end">
               <button
@@ -628,30 +855,33 @@ export function StudentDashboard({
             </div>
             <InternshipMatches
               token={token}
-              onNavigateToDiscovery={() => onNavigateTab?.("discovery")}
+              onNavigateToDiscovery={() => onNavigateTab?.("placements_jobs")}
             />
           </div>
         )}
 
-        {/* 6. JOB DISCOVERY TAB */}
-        {activeTab === "discovery" && <ExternalJobs token={token} />}
+        {/* 4. PLACEMENTS -> JOB OPPORTUNITIES */}
+        {resolvedRoute === "placements_jobs" && <ExternalJobs token={token} />}
 
-        {/* 7. TEAM FORMATION TAB */}
-        {activeTab === "teams" && (
+        {/* 5. PLACEMENTS -> CAMPUS PLACEMENTS */}
+        {resolvedRoute === "placements_campus" && <PlacementDrives token={token} />}
+
+        {/* 6. EVENTS -> TEAM FORMATION */}
+        {resolvedRoute === "events_team_formation" && (
           <TeamSuggestions token={token} availableSkillIds={allSkills.map((s) => s.skill_id)} />
         )}
 
-        {/* 8. SKILL GAPS & GOALS TAB */}
-        {activeTab === "gaps" && (
+        {/* 7. UPSKILL -> SKILL GAPS & GOALS */}
+        {resolvedRoute === "upskill_gaps" && (
           <SkillGapAnalyzer
             token={token}
-            onNavigateToLearning={() => onNavigateTab?.("learning")}
-            onNavigateToAssessment={() => onNavigateTab?.("assessments")}
+            onNavigateToLearning={() => onNavigateTab?.("upskill_learning")}
+            onNavigateToAssessment={() => onNavigateTab?.("upskill_assessment")}
           />
         )}
 
-        {/* 9. SKILL ASSESSMENTS TAB (includes both GitHub Project Assessments & Diagnostic Quizzes) */}
-        {(activeTab === "assessments" || activeTab === "project_assessments") && (
+        {/* 8. UPSKILL -> SKILL ASSESSMENT */}
+        {resolvedRoute === "upskill_assessment" && (
           <SkillAssessments
             token={token}
             defaultMode={activeTab === "project_assessments" ? "projects" : undefined}
@@ -661,8 +891,8 @@ export function StudentDashboard({
           />
         )}
 
-        {/* 10. LEARNING HUB TAB */}
-        {activeTab === "learning" && (
+        {/* 9. UPSKILL -> LEARNING HUB */}
+        {resolvedRoute === "upskill_learning" && (
           <LearningHub
             token={token}
             onCourseCompleted={() => {
@@ -671,11 +901,53 @@ export function StudentDashboard({
           />
         )}
 
-        {/* 11. PLACEMENT DRIVES TAB */}
-        {activeTab === "placements" && <PlacementDrives token={token} />}
+        {/* 10. EVENTS -> MENTORSHIP */}
+        {resolvedRoute === "events_mentorship" && (
+          <CollaborationHub token={token} section="mentorship" />
+        )}
 
-        {/* 12. COLLABORATIONS TAB */}
-        {activeTab === "collaborations" && <CollaborationHub token={token} />}
+        {/* 11. EVENTS -> HACKATHONS */}
+        {resolvedRoute === "events_hackathons" && (
+          <CollaborationHub token={token} section="challenges" />
+        )}
+
+        {/* 11b. SOCIAL NETWORKING MODULE */}
+        {(resolvedRoute === "social_feed" ||
+          resolvedRoute === "social_network" ||
+          resolvedRoute === "social_messages") && (
+          <SocialWorkspace
+            section={
+              resolvedRoute === "social_feed"
+                ? "feed"
+                : resolvedRoute === "social_network"
+                ? "network"
+                : "messages"
+            }
+            token={token}
+            currentUserId={studentId || resolvedStudentId}
+            onNavigateRoute={(route) => onNavigateTab?.(route)}
+          />
+        )}
+
+        {/* 12. PROFILE -> SETTINGS */}
+        {resolvedRoute === "profile_settings" && (
+          <section className="border border-[var(--border)] bg-[var(--surface)] p-6 sm:p-8 rounded-[12px] max-w-2xl space-y-4">
+            <div>
+              <h2
+                className="text-xl font-normal text-[var(--text-primary)]"
+                style={{ fontFamily: "var(--font-display)" }}
+              >
+                Language
+              </h2>
+              <p className="text-xs text-[var(--text-secondary)] mt-1">
+                Choose your preferred interface language across the student portal.
+              </p>
+            </div>
+            <div className="pt-1">
+              <LanguageSelector />
+            </div>
+          </section>
+        )}
       </Suspense>
     </div>
   );

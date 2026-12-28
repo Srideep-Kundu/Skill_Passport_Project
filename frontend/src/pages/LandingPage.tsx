@@ -1,9 +1,13 @@
-import { useState, useEffect } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import { Menu, X } from "lucide-react";
 import { AuthPage } from "./AuthPage";
+import { LandingPageLight } from "./LandingPageLight";
 import { useTranslation } from "react-i18next";
 import { LanguageSelector } from "../localization/LanguageSelector";
-import { BrandLogo } from "../components/BrandLogo";
+import { BrandLogo, getBrandLogoSrc } from "../components/BrandLogo";
+import { ThemeToggle } from "../components/ThemeToggle";
+import { useTheme } from "../theme/ThemeContext";
 
 export interface LandingPageProps {
   isDarkMode?: boolean;
@@ -13,24 +17,18 @@ export interface LandingPageProps {
 
 export function LandingPage({ defaultAuthOpen = false }: LandingPageProps) {
   const { t } = useTranslation();
+  const { isDarkMode } = useTheme();
   const prefersReducedMotion = useReducedMotion();
   const [authModalOpen, setAuthModalOpen] = useState(defaultAuthOpen);
+  const [authBusy, setAuthBusy] = useState(false);
+  const authModalRef = useRef<HTMLDivElement | null>(null);
+  const authTriggerRef = useRef<HTMLElement | null>(null);
   const [authRole, setAuthRole] = useState<"student" | "recruiter" | "academician" | "institution">("student");
   const [authMode, setAuthMode] = useState<"login" | "register" | "forgot_password" | "reset_password">("login");
   const [activeSection, setActiveSection] = useState<string>("home");
-  const [videoSrc, setVideoSrc] = useState<string | undefined>(undefined);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
-  // Lazy load heavy background video after critical content is rendered
-  useEffect(() => {
-    if (prefersReducedMotion) return;
-    const timer = setTimeout(() => {
-      setVideoSrc("https://designerstephen.github.io/public-assets/videos/serene-art-hero.mp4");
-    }, 150);
-    return () => clearTimeout(timer);
-  }, [prefersReducedMotion]);
-
-  // Check URL parameters for direct reset token, reset mode link, or GitHub OAuth callback
-  useEffect(() => {
+  const syncAuthFromUrl = useCallback(() => {
     try {
       const params = new URLSearchParams(window.location.search);
       const token = params.get("token");
@@ -39,11 +37,7 @@ export function LandingPage({ defaultAuthOpen = false }: LandingPageProps) {
       const ghState = params.get("state");
 
       if (ghCode) {
-        if (ghState && ghState.startsWith("recruiter:")) {
-          setAuthRole("recruiter");
-        } else {
-          setAuthRole("student");
-        }
+        setAuthRole(ghState && ghState.startsWith("recruiter:") ? "recruiter" : "student");
         setAuthMode("login");
         setAuthModalOpen(true);
       } else if (token || modeParam === "reset_password") {
@@ -52,122 +46,347 @@ export function LandingPage({ defaultAuthOpen = false }: LandingPageProps) {
       } else if (modeParam === "forgot_password") {
         setAuthMode("forgot_password");
         setAuthModalOpen(true);
+      } else if (modeParam === "login") {
+        setAuthMode("login");
+        setAuthModalOpen(true);
+      } else if (modeParam === "register" || modeParam === "signup") {
+        setAuthMode("register");
+        setAuthModalOpen(true);
+      } else {
+        setAuthModalOpen(defaultAuthOpen);
       }
     } catch {
       // Ignore URL parsing errors
     }
-  }, []);
+  }, [defaultAuthOpen]);
 
+  // Check URL parameters for direct auth links, reset token, or GitHub OAuth callback
   useEffect(() => {
+    syncAuthFromUrl();
+    window.addEventListener("popstate", syncAuthFromUrl);
+    return () => window.removeEventListener("popstate", syncAuthFromUrl);
+  }, [syncAuthFromUrl]);
+
+  const closeAuth = useCallback(() => {
+    if (authBusy) return;
+    setAuthModalOpen(false);
+    try {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has("mode")) {
+        url.searchParams.delete("mode");
+        const nextUrl = `${url.pathname}${url.search}${url.hash}`;
+        window.history.replaceState({}, "", nextUrl);
+      }
+    } catch {
+      // Ignore URL cleanup errors
+    }
+  }, [authBusy]);
+
+  // Escape key, body scroll lock, focus trap & focus restoration for auth popup
+  useEffect(() => {
+    if (!authModalOpen) {
+      if (authTriggerRef.current) {
+        authTriggerRef.current.focus();
+        authTriggerRef.current = null;
+      }
+      return;
+    }
+
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    const focusTimer = window.setTimeout(() => {
+      const root = authModalRef.current;
+      if (!root) return;
+      const firstInput = root.querySelector<HTMLElement>("input:not([disabled]), button:not([disabled])");
+      firstInput?.focus();
+    }, 60);
+
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && authModalOpen) setAuthModalOpen(false);
+      if (event.key === "Escape") {
+        closeAuth();
+        return;
+      }
+      if (event.key !== "Tab" || !authModalRef.current) return;
+      const focusables = Array.from(
+        authModalRef.current.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])'
+        )
+      ).filter((el) => el.offsetParent !== null);
+      if (focusables.length === 0) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
     };
+
     window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [authModalOpen]);
+    return () => {
+      window.clearTimeout(focusTimer);
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [authModalOpen, closeAuth]);
 
   const openAuth = (
     mode: "login" | "register" | "forgot_password" | "reset_password" = "login",
     role: "student" | "recruiter" | "academician" | "institution" = "student"
   ) => {
+    if (document.activeElement instanceof HTMLElement) {
+      authTriggerRef.current = document.activeElement;
+    }
     setAuthMode(mode);
     setAuthRole(role);
     setAuthModalOpen(true);
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.set("mode", mode);
+      window.history.pushState({ authModal: mode }, "", `${url.pathname}${url.search}${url.hash}`);
+    } catch {
+      // Ignore history errors
+    }
   };
 
+  const authModal = (
+    <AnimatePresence>
+      {authModalOpen && (
+        <motion.div
+          key="lumina-auth-modal-overlay"
+          initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={prefersReducedMotion ? { opacity: 1 } : { opacity: 0 }}
+          transition={{ duration: 0.24, ease: "easeOut" }}
+          onClick={closeAuth}
+          style={{
+            backdropFilter: "blur(10px)",
+            WebkitBackdropFilter: "blur(10px)",
+          }}
+          className={`auth-modal-overlay ${isDarkMode ? "is-dark" : ""}`}
+        >
+          <motion.div
+            ref={authModalRef}
+            key="lumina-auth-modal-dialog"
+            initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, scale: 0.95, y: 16 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={
+              prefersReducedMotion
+                ? { opacity: 1 }
+                : { opacity: 0, scale: 0.97, y: 10, transition: { duration: 0.22, ease: "easeIn" } }
+            }
+            transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              backdropFilter: isDarkMode ? "blur(28px) saturate(130%)" : "blur(28px) saturate(135%)",
+              WebkitBackdropFilter: isDarkMode ? "blur(28px) saturate(130%)" : "blur(28px) saturate(135%)",
+            }}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Authentication"
+            className={`auth-modal ${isDarkMode ? "is-dark" : ""}`}
+          >
+            {isDarkMode ? (
+              <div className="auth-modal-dark-scroll">
+                <AuthPage
+                  isModal
+                  initialMode={authMode}
+                  initialRole={authRole}
+                  onClose={closeAuth}
+                  onBusyChange={setAuthBusy}
+                />
+              </div>
+            ) : (
+              <AuthPage
+                isModal
+                initialMode={authMode}
+                initialRole={authRole}
+                onClose={closeAuth}
+                onBusyChange={setAuthBusy}
+              />
+            )}
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+
+  if (!isDarkMode) {
+    return (
+      <>
+        <LandingPageLight onOpenAuth={openAuth} />
+        {authModal}
+      </>
+    );
+  }
+
   return (
-    <div className="relative min-h-screen w-full bg-[#F7F5F0] text-[#111827] selection:bg-[#111827] selection:text-white font-['Inter',sans-serif]">
+    <div
+      className={`relative min-h-screen w-full font-['Inter',sans-serif] ${
+        isDarkMode
+          ? "bg-[#000000] text-[#E8E6E3] selection:bg-[#63331C] selection:text-[#F2ECE6]"
+          : "bg-[#FFFFFF] text-[#2B1A14] selection:bg-[#955025] selection:text-white"
+      }`}
+    >
       {/* ========================================================================= */}
-      {/* 1. CINEMATIC HERO SECTION (EXACT PRESERVED HERO - DO NOT MODIFY)          */}
+      {/* 1. HERO SECTION + TOP NAVIGATION                                          */}
       {/* ========================================================================= */}
       <div className="relative min-h-screen w-full overflow-hidden flex flex-col justify-between">
-        {/* Full-bleed Background Video Layer (High Visibility & Vivid Landscape - Lazy Loaded after initial paint) */}
-        <video
-          autoPlay={!prefersReducedMotion}
-          loop
-          muted
-          playsInline
-          preload="none"
-          className="absolute inset-0 h-full w-full object-cover z-0 opacity-100 transition-opacity duration-700"
-          src={videoSrc}
-        />
-
-        {/* Subtle Non-Obtrusive Legibility Overlay (Maximizes Video Visibility) */}
-        <div className="pointer-events-none absolute inset-0 z-[1] bg-gradient-to-b from-white/30 via-transparent to-white/30" />
-
-        {/* 3-Column Distributed Navigation Bar (Max-width: 1280px, px: 32px, py: 24px) */}
-        <header className="relative z-20 w-full">
-          <nav className="landing-nav mx-auto grid w-full max-w-[1280px] grid-cols-2 md:grid-cols-3 items-center px-8 py-6">
-            {/* Left Column: Brand logo matching Screenshot 2 */}
-            <div className="landing-brand flex items-center justify-start">
+        {/* Top Horizontal Navigation Bar (BG1 Metallic Copper in Light Mode, Blackened Metallic Copper in Dark Mode) */}
+        <header
+          style={{ background: "var(--bg1)" }}
+          className={`lumina-header relative z-20 w-full ${
+            isDarkMode
+              ? "border-b border-[#63331C] text-[#E8E6E3]"
+              : "border-b-[1.5px] border-[#955025] text-[#2B1A14]"
+          }`}
+        >
+          <nav className="landing-nav mx-auto flex w-full max-w-[1280px] items-center justify-between gap-4 px-5 sm:px-8 py-4 sm:py-5">
+            {/* Left Column: Brand logo */}
+            <div className="landing-brand flex items-center justify-start shrink-0">
               <a
                 href="#home"
                 className="flex items-center gap-2.5 select-none"
               >
-                <div className="h-9 w-9 rounded-full bg-[#FCFBF9] border border-[#E5E1D8] flex items-center justify-center p-0.5 shadow-xs overflow-hidden shrink-0">
+                <div
+                  className={`h-9 w-9 flex items-center justify-center p-0.5 overflow-hidden shrink-0 ${
+                    isDarkMode
+                      ? "rounded-full border bg-[#100905] border-[#24150D]"
+                      : "bg-transparent"
+                  }`}
+                >
                   <img
-                    src="/branding/favicon.svg"
+                    src={getBrandLogoSrc(isDarkMode)}
                     alt="Lumina Intel Logo"
-                    className="h-full w-full object-contain"
+                    className="h-full w-full object-contain bg-transparent"
                   />
                 </div>
-                <span className="font-['Inter',sans-serif] text-[18px] sm:text-[20px] font-extrabold tracking-tight text-[#1E293B]">
+                <span
+                  className={`font-['Inter',sans-serif] text-[18px] sm:text-[20px] font-extrabold tracking-tight ${
+                    isDarkMode ? "text-[#E8E6E3]" : "text-[#2B1A14]"
+                  }`}
+                >
                   LUMINA INTEL
                 </span>
               </a>
             </div>
 
-            {/* Center Column: Hidden on mobile. 4 links using 'Inter' 14px Medium, spacing: 40px */}
-            <div className="hidden md:flex items-center justify-center gap-[40px] text-[14px] font-medium text-slate-700">
-              <a
-                href="#problem"
-                onClick={() => setActiveSection("problem")}
-                className={`transition-colors hover:text-[#0f172a] ${activeSection === "problem" ? "text-[#0f172a] font-semibold" : ""}`}
-              >
-                The Problem
-              </a>
-              <a
-                href="#pipeline"
-                onClick={() => setActiveSection("pipeline")}
-                className={`transition-colors hover:text-[#0f172a] ${activeSection === "pipeline" ? "text-[#0f172a] font-semibold" : ""}`}
-              >
-                Verification Engine
-              </a>
-              <a
-                href="#matching"
-                onClick={() => setActiveSection("matching")}
-                className={`transition-colors hover:text-[#0f172a] ${activeSection === "matching" ? "text-[#0f172a] font-semibold" : ""}`}
-              >
-                Explainable Matching
-              </a>
-              <a
-                href="#ecosystem"
-                onClick={() => setActiveSection("ecosystem")}
-                className={`transition-colors hover:text-[#0f172a] ${activeSection === "ecosystem" ? "text-[#0f172a] font-semibold" : ""}`}
-              >
-                Ecosystem
-              </a>
+            {/* Center Column: Horizontal Links */}
+            <div
+              className={`hidden md:flex items-center justify-center gap-7 lg:gap-10 text-[14px] font-medium ${
+                isDarkMode ? "text-[#C8C4C0]" : "text-[#2B1A14]"
+              }`}
+            >
+              {[
+                { id: "problem", label: "The Problem" },
+                { id: "pipeline", label: "Verification Engine" },
+                { id: "matching", label: "Explainable Matching" },
+                { id: "ecosystem", label: "Ecosystem" },
+              ].map((link) => {
+                const active = activeSection === link.id;
+                return (
+                  <a
+                    key={link.id}
+                    href={`#${link.id}`}
+                    onClick={() => setActiveSection(link.id)}
+                    className={`rounded-lg px-2.5 py-1 transition-colors ${
+                      active
+                        ? isDarkMode
+                          ? "bg-[#000000] border border-[#63331C] text-[#E8E6E3] font-semibold"
+                          : "bg-[#2B1A14] text-[#FFFFFF] font-semibold"
+                        : isDarkMode
+                        ? "border border-transparent hover:text-[#E8E6E3] hover:bg-black/25"
+                        : "hover:bg-[#2B1A14]/10"
+                    }`}
+                  >
+                    {link.label}
+                  </a>
+                );
+              })}
             </div>
 
-            {/* Right Column: Sign In + Pill-shaped CTA button with Royal Indigo/Purple Gradient */}
-            <div className="landing-actions flex items-center justify-end gap-5">
+            {/* Right Column: Language + Theme Toggle + Sign In + CTA */}
+            <div className="landing-actions flex items-center justify-end gap-2.5 sm:gap-3.5 shrink-0">
               <LanguageSelector compact />
+              <ThemeToggle />
               <button
                 type="button"
                 onClick={() => openAuth("login")}
-                className="text-[14px] font-medium text-slate-700 hover:text-black px-2 py-1.5 transition-colors cursor-pointer"
+                className={`text-[14px] font-medium px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer ${
+                  isDarkMode
+                    ? "text-[#C8C4C0] hover:text-[#E8E6E3] hover:bg-black/25"
+                    : "text-[#2B1A14] hover:bg-[#2B1A14]/10"
+                }`}
               >
                 {t("common.signIn")}
               </button>
               <button
                 type="button"
                 onClick={() => openAuth("register")}
-                className="pill-btn pill-btn-sm text-[13px] px-6 py-2.5 bg-[#000000] text-white hover:scale-105 shadow-md transition-all duration-200 cursor-pointer"
+                className={`pill-btn pill-btn-sm text-[13px] px-5 py-2 transition-colors duration-150 cursor-pointer ${
+                  isDarkMode
+                    ? "bg-[#63331C] border border-[#89502D] hover:bg-[#754126] text-[#F2ECE6]"
+                    : "bg-[#955025] hover:bg-[#754321] text-white"
+                }`}
               >
                 {t("landing.cta")}
               </button>
+              <button
+                type="button"
+                onClick={() => setMobileNavOpen((prev) => !prev)}
+                aria-label={mobileNavOpen ? "Close navigation menu" : "Open navigation menu"}
+                aria-expanded={mobileNavOpen}
+                className={`md:hidden inline-flex h-8 w-8 items-center justify-center rounded-lg border cursor-pointer ${
+                  isDarkMode
+                    ? "border-[#303030] bg-[#050505] text-[#E8E6E3] hover:bg-[#0A0A0A]"
+                    : "border-[#955025]/40 bg-[#FFFFFF]/90 text-[#2B1A14] hover:bg-[#F8F3EE]"
+                }`}
+              >
+                {mobileNavOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+              </button>
             </div>
           </nav>
+
+          {/* Responsive Mobile Nav Panel */}
+          {mobileNavOpen && (
+            <div
+              className={`md:hidden border-t px-5 py-3 flex flex-col gap-1.5 ${
+                isDarkMode
+                  ? "border-[#63331C] bg-[#050505] text-[#E8E6E3]"
+                  : "border-[#955025]/40 bg-[#FFFFFF] text-[#2B1A14]"
+              }`}
+            >
+              {[
+                { id: "problem", label: "The Problem" },
+                { id: "pipeline", label: "Verification Engine" },
+                { id: "matching", label: "Explainable Matching" },
+                { id: "ecosystem", label: "Ecosystem" },
+              ].map((link) => (
+                <a
+                  key={link.id}
+                  href={`#${link.id}`}
+                  onClick={() => {
+                    setActiveSection(link.id);
+                    setMobileNavOpen(false);
+                  }}
+                  className={`rounded-lg px-3 py-2 text-sm font-medium ${
+                    activeSection === link.id
+                      ? isDarkMode
+                        ? "bg-[#000000] border border-[#63331C] text-[#E8E6E3]"
+                        : "bg-[#2B1A14] text-white"
+                      : isDarkMode
+                      ? "text-[#C8C4C0] hover:bg-[#0A0A0A] hover:text-[#E8E6E3]"
+                      : "text-[#2B1A14] hover:bg-[#F8F3EE]"
+                  }`}
+                >
+                  {link.label}
+                </a>
+              ))}
+            </div>
+          )}
         </header>
 
         {/* Hero Content Area: Centered Vertically and Horizontally. Max-width: 1280px */}
@@ -483,7 +702,7 @@ export function LandingPage({ defaultAuthOpen = false }: LandingPageProps) {
             <button
               type="button"
               onClick={() => openAuth("register")}
-              className="pill-btn pill-btn-hero text-[16px] font-medium cursor-pointer shadow-xl hover:shadow-2xl transition-all"
+              className="pill-btn pill-btn-hero lumina-btn-cta text-[16px] font-medium cursor-pointer shadow-xl hover:shadow-2xl transition-all"
             >
               Find my dream
             </button>
@@ -521,40 +740,7 @@ export function LandingPage({ defaultAuthOpen = false }: LandingPageProps) {
       {/* ========================================================================= */}
       {/* 7. MODAL AUTH DIALOG                                                      */}
       {/* ========================================================================= */}
-      <AnimatePresence>
-        {authModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 lg:p-8">
-            {/* Backdrop */}
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setAuthModalOpen(false)}
-              className="fixed inset-0 bg-[#0F172A]/40 backdrop-blur-sm"
-              aria-hidden="true"
-            />
-
-            {/* Modal Container */}
-            <motion.div
-              initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.96, y: 16 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={prefersReducedMotion ? undefined : { opacity: 0, scale: 0.96, y: 16 }}
-              transition={{ duration: 0.25, ease: "easeOut" }}
-              role="dialog"
-              aria-modal="true"
-              aria-label="Authentication"
-              className="relative z-10 w-full max-w-4xl max-h-[92vh] overflow-y-auto rounded-[16px] border border-[#E5E1D8] bg-[#FFFFFF] shadow-[0_8px_30px_rgba(17,24,39,0.08)] p-6 sm:p-8 text-[#111827] no-scrollbar"
-            >
-              <AuthPage
-                isModal
-                initialMode={authMode}
-                initialRole={authRole}
-                onClose={() => setAuthModalOpen(false)}
-              />
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
+      {authModal}
     </div>
   );
 }

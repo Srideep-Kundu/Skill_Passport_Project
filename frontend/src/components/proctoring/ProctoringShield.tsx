@@ -125,10 +125,16 @@ export function ProctoringShield({
   const instantPasteCountRef = useRef<number>(0);
   const bulkInsertionsCountRef = useRef<number>(0);
   const shortcutAttemptsRef = useRef<number>(0);
-  const lastActivityTimeRef = useRef<number>(Date.now());
+  const lastActivityTimeRef = useRef<number>(0);
   const idleDurationRef = useRef<number>(0);
-  const startTimeRef = useRef<number>(Date.now());
+  const startTimeRef = useRef<number>(0);
   const snapshotsRef = useRef<Array<{ timestamp: string; label: string; snapshot_data?: string }>>([]);
+
+  useEffect(() => {
+    const now = Date.now();
+    lastActivityTimeRef.current = now;
+    startTimeRef.current = now;
+  }, []);
 
   // Real-time live HUD metrics
   const [liveWpm, setLiveWpm] = useState<number>(0);
@@ -330,17 +336,35 @@ export function ProctoringShield({
   // Stable Refs for callbacks and termination state to prevent race conditions & stale closures
   const isTerminatedRef = useRef<boolean>(false);
   const onMaxViolationsExceededRef = useRef(onMaxViolationsExceeded);
-  onMaxViolationsExceededRef.current = onMaxViolationsExceeded;
   const onTestCancelledRef = useRef(onTestCancelled);
-  onTestCancelledRef.current = onTestCancelled;
   const onReportUpdateRef = useRef(onReportUpdate);
-  onReportUpdateRef.current = onReportUpdate;
   const captureSnapshotRef = useRef(captureSnapshot);
-  captureSnapshotRef.current = captureSnapshot;
   const generateReportRef = useRef(generateReport);
-  generateReportRef.current = generateReport;
   const computeKeystrokeMetricsRef = useRef(computeKeystrokeMetrics);
-  computeKeystrokeMetricsRef.current = computeKeystrokeMetrics;
+  const triggerAutoSubmitRef = useRef<(reason: string, category: string) => void>(() => {});
+  const triggerImmediateCancellationRef = useRef<(reason: string, category?: string) => void>(() => {});
+  const enforceCategoryRuleRef = useRef<
+    (
+      category:
+        | "FULLSCREEN"
+        | "SCREENSHOT"
+        | "FACE_ABSENT"
+        | "MULTIPLE_FACES"
+        | "GAZE_DEVIATION"
+        | "TAB_SWITCH"
+        | "CAMERA_DISABLED",
+      message: string
+    ) => void
+  >(() => {});
+
+  useEffect(() => {
+    onMaxViolationsExceededRef.current = onMaxViolationsExceeded;
+    onTestCancelledRef.current = onTestCancelled;
+    onReportUpdateRef.current = onReportUpdate;
+    captureSnapshotRef.current = captureSnapshot;
+    generateReportRef.current = generateReport;
+    computeKeystrokeMetricsRef.current = computeKeystrokeMetrics;
+  });
 
   // Terminate & Auto-submit helper (When 2 warnings breached -> 3rd violation)
   const triggerAutoSubmit = useCallback(
@@ -379,8 +403,9 @@ export function ProctoringShield({
     [questionId, violations]
   );
 
-  const triggerAutoSubmitRef = useRef(triggerAutoSubmit);
-  triggerAutoSubmitRef.current = triggerAutoSubmit;
+  useEffect(() => {
+    triggerAutoSubmitRef.current = triggerAutoSubmit;
+  }, [triggerAutoSubmit]);
 
   // Immediate Disqualification & Cancellation Helper (When Phone/Mobile Device Detected — DO NOT SUBMIT)
   const triggerImmediateCancellation = useCallback(
@@ -419,8 +444,9 @@ export function ProctoringShield({
     [questionId, violations]
   );
 
-  const triggerImmediateCancellationRef = useRef(triggerImmediateCancellation);
-  triggerImmediateCancellationRef.current = triggerImmediateCancellation;
+  useEffect(() => {
+    triggerImmediateCancellationRef.current = triggerImmediateCancellation;
+  }, [triggerImmediateCancellation]);
 
   // Generic Rule Enforcer (Max 2 Warnings; 3rd violation triggers instant auto-submit)
   const enforceCategoryRule = useCallback(
@@ -473,7 +499,7 @@ export function ProctoringShield({
       };
 
       const newEvent: ProctoringViolationEvent = {
-        event_type: eventTypeMap[category] || ("SECURITY_ALERT" as any),
+        event_type: eventTypeMap[category] || ("SECURITY_ALERT" as ProctoringViolationType),
         severity: currentCount >= 2 ? "HIGH" : "MEDIUM",
         confidence: 1.0,
         question_id: questionId,
@@ -512,8 +538,9 @@ export function ProctoringShield({
     [questionId, violations]
   );
 
-  const enforceCategoryRuleRef = useRef(enforceCategoryRule);
-  enforceCategoryRuleRef.current = enforceCategoryRule;
+  useEffect(() => {
+    enforceCategoryRuleRef.current = enforceCategoryRule;
+  }, [enforceCategoryRule]);
 
   // Sync pending events & keyboard metrics to backend periodically
   useEffect(() => {
@@ -549,11 +576,13 @@ export function ProctoringShield({
 
   // Request Fullscreen
   const requestFullscreen = useCallback(() => {
-    const elem = document.documentElement;
+    const elem = document.documentElement as HTMLElement & {
+      webkitRequestFullscreen?: () => Promise<void> | void;
+    };
     if (elem.requestFullscreen) {
       elem.requestFullscreen().catch(() => {});
-    } else if ((elem as any).webkitRequestFullscreen) {
-      (elem as any).webkitRequestFullscreen();
+    } else if (elem.webkitRequestFullscreen) {
+      elem.webkitRequestFullscreen();
     }
   }, []);
 
@@ -701,7 +730,9 @@ export function ProctoringShield({
         const audioTracks = stream.getAudioTracks();
         if (audioTracks.length > 0) {
           try {
-            const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+            const AudioCtx =
+              window.AudioContext ||
+              (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
             if (AudioCtx) {
               const audioCtx = new AudioCtx();
               if (audioCtx.state === "suspended") {
@@ -866,7 +897,8 @@ export function ProctoringShield({
     requestFullscreen();
 
     const handleFullscreenChange = () => {
-      const isFull = !!(document.fullscreenElement || (document as any).webkitFullscreenElement);
+      const docWithWebkit = document as Document & { webkitFullscreenElement?: Element | null };
+      const isFull = !!(document.fullscreenElement || docWithWebkit.webkitFullscreenElement);
       setIsFullscreen(isFull);
       if (!isFull) {
         enforceCategoryRuleRef.current(

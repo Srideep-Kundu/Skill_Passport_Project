@@ -1,0 +1,605 @@
+/* =========================================================================== */
+/* LUMINA INTEL — LIGHT MODE TEAL / SEA GLASS VISUAL SYSTEM                    */
+/* Strictly scoped to html[data-theme="light"] — ZERO leakage into Dark Mode!  */
+/* =========================================================================== */
+
+html[data-theme="light"] {
+  /* Reference Typography */
+  --font-display: "Outfit", "Archivo", "Manrope", "Carlito", "Segoe UI", system-ui, sans-serif;
+  --font-body: "Manrope", "Outfit", "Carlito", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", "Consolas", ui-monospace, SFMono-Regular, monospace;
+
+  /* Exact Reference Colour Studio Tokens */
+  --page: #F0F7F4;
+  --paper: #FEFEFC;
+  --card: #FEFEFC;
+  --field: #E9F3F0;
+  --surface: #E1EEEA;
+  --ghost: #E1EEEA;
+
+  --brand: #036873;
+  --accent: #036873;
+  --coral: #2DA69A;
+  --secondary-accent: #2DA69A;
+  --blush: #73D9CF;
+  --soft-accent: #D8F2ED;
+  --warm: #E0F4EE;
+
+  --line: #CDDED9;
+  --border: #CDDED9;
+  --hover: #D7E9E4;
+
+  --text: #181818;
+  --ink: #181818;
+  --muted: #727270;
+  --inverse: #FFFFFF;
+
+  --cta: #036873;
+  --cta-text: #FFFFFF;
+  --button-text: #181818;
+
+  --shadow: 0 8px 28px #18181808;
+
+  /* Button Gradients */
+  --liquid-teal: linear-gradient(
+    105deg,
+    #77DAD0,
+    #4EBEB3 34%,
+    #3BB0A5 44%,
+    #33AB9F 58%,
+    #4DBDB2 71%,
+    #59C6BB 86%,
+    #036873
+  );
+  --sea-glass-satin: linear-gradient(
+    110deg,
+    #B5E9E3,
+    #D8F2ED,
+    #EEF8F4,
+    #BDEBE5
+  );
+
+  /* Mapped Application Tokens (BG1 Header / BG2 Canvas) */
+  --bg1: linear-gradient(
+    135deg,
+    rgba(254, 254, 252, 0.90) 0%,
+    rgba(225, 238, 234, 0.92) 55%,
+    rgba(216, 242, 237, 0.88) 100%
+  );
+  --bg1-fallback: #E1EEEA;
+  --bg2: #F0F7F4;
+  --background: #F0F7F4;
+  --bg-page: #F0F7F4;
+
+  --text-primary: #181818;
+  --text-secondary: #536664;
+  --text-muted: #727270;
+
+  --accent-dark: #02525B;
+  --accent-light: #2DA69A;
+  --accent-highlight: #73D9CF;
+  --accent-hover: #02525B;
+  --accent-foreground: #FFFFFF;
+  --accent-tint: #E0F4EE;
+  --accent-soft: #D8F2ED;
+
+  --navigation-background: var(--bg1);
+  --navigation-foreground: #181818;
+  --navigation-active: #036873;
+  --navigation-active-foreground: #FFFFFF;
+
+  --surface-muted: #E9F3F0;
+  --surface-secondary: #E1EEEA;
+  --surface-elevated: rgba(254, 254, 252, 0.92);
+  --surface-hover: #D7E9E4;
+
+  --border-hover: #2DA69A;
+  --hairline: #CDDED9;
+  --hairline-strong: #036873;
+  --divider: #CDDED9;
+
+  --primary-action: #036873;
+  --primary-action-hover: #02525B;
+  --primary-action-text: #FFFFFF;
+  --secondary-action: #E1EEEA;
+  --secondary-action-hover: #D7E9E4;
+  --secondary-action-text: #173437;
+
+  --focus-ring: #036873;
+  --input-background: #E9F3F0;
+  --input-border: #CDDED9;
+
+  --progress-track: #D8F2ED;
+  --progress-fill: #036873;
+  --icon-bg: #E0F4EE;
+  --icon-color: #036873;
+  --tag-bg: #E0F4EE;
+  --tag-text: #02525B;
+
+  /* Teal Chart Series Palette (distinctive, WCAG-friendly) */
+  --chart-primary: #036873;
+  --chart-secondary: #2DA69A;
+  --chart-tertiary: #73D9CF;
+  --chart-grid: #CDDED9;
+  --chart-label: #536664;
+
+  /* Semantic Colours Preserved */
+  --success: #15803D;
+  --success-bg: rgba(21, 128, 61, 0.10);
+  --warning: #B45309;
+  --warning-bg: rgba(180, 83, 9, 0.10);
+  --error: #B91C1C;
+  --error-bg: rgba(185, 28, 28, 0.10);
+  --info: #036873;
+  --info-bg: rgba(3, 104, 115, 0.10);
+  --premium-text: #02525B;
+  --premium-bg: #D8F2ED;
+
+  --shadow-sm: 0 2px 10px rgba(3, 104, 115, 0.05);
+  --shadow-md: 0 8px 28px #18181808;
+
+  /* Default Canvas Gradient: Sea Glass Mist */
+  --canvas-gradient:
+    radial-gradient(ellipse at 94% 5%, #D8F2EDB0, transparent 60%),
+    radial-gradient(ellipse at 8% 94%, #73D9CF2E, transparent 58%),
+    linear-gradient(135deg, #F8FCFA, #E8F5F0);
+
+  /* Default Auth Mesh Tokens (Sea Glass Mist) */
+  --mesh-base: #D8F2ED;
+  --mesh-1: #FEFEFC;
+  --mesh-2: #E5F6F1;
+  --mesh-3: #73D9CF;
+  --mesh-4: #2DA69A;
+  --mesh-5: #B8EAE3;
+  --panel-ink: #143B40;
+
+  color-scheme: light;
+}
+
+/* =========================================================================== */
+/* THREE LIGHT-MODE BACKGROUND PRESETS                                         */
+/* =========================================================================== */
+html[data-theme="light"][data-preview-bg="mist"] {
+  --canvas-gradient:
+    radial-gradient(ellipse at 94% 5%, #D8F2EDB0, transparent 60%),
+    radial-gradient(ellipse at 8% 94%, #73D9CF2E, transparent 58%),
+    linear-gradient(135deg, #F8FCFA, #E8F5F0);
+  --mesh-base: #D8F2ED;
+  --mesh-1: #FEFEFC;
+  --mesh-2: #E5F6F1;
+  --mesh-3: #73D9CF;
+  --mesh-4: #2DA69A;
+  --mesh-5: #B8EAE3;
+  --panel-ink: #143B40;
+}
+
+html[data-theme="light"][data-preview-bg="flow"] {
+  --canvas-gradient:
+    radial-gradient(ellipse at 94% 7%, #73D9CF99, transparent 57%),
+    radial-gradient(ellipse at 5% 95%, #2DA69A4D, transparent 58%),
+    linear-gradient(135deg, #FEFEFC, #E0F1EB);
+  --mesh-base: #73D9CF;
+  --mesh-1: #F6FBF8;
+  --mesh-2: #D8F2ED;
+  --mesh-3: #2DA69A;
+  --mesh-4: #73D9CF;
+  --mesh-5: #B8EAE3;
+  --panel-ink: #143B40;
+}
+
+html[data-theme="light"][data-preview-bg="horizon"] {
+  --canvas-gradient:
+    radial-gradient(ellipse at 90% 94%, #73D9CFAA, transparent 56%),
+    radial-gradient(ellipse at 5% 5%, #FEFEFC, transparent 55%),
+    linear-gradient(145deg, #F8FCFA, #D8F2ED);
+  --mesh-base: #D8F2ED;
+  --mesh-1: #FEFEFC;
+  --mesh-2: #BDEBE5;
+  --mesh-3: #73D9CF;
+  --mesh-4: #2DA69A;
+  --mesh-5: #D8F2ED;
+  --panel-ink: #143B40;
+}
+
+/* Apply canvas gradient across Light Mode body without hiding BG1/BG2 */
+html[data-theme="light"],
+html[data-theme="light"] body {
+  background-color: var(--page);
+  background-image: var(--canvas-gradient);
+  background-attachment: fixed;
+  color: var(--text);
+  font-family: var(--font-body);
+}
+
+html[data-theme="light"] ::selection {
+  background-color: #036873;
+  color: #FFFFFF;
+}
+
+/* Typography Hierarchy (Light Mode only) */
+html[data-theme="light"] h1,
+html[data-theme="light"] h2,
+html[data-theme="light"] h3 {
+  font-family: var(--font-display);
+  letter-spacing: -0.025em;
+}
+
+html[data-theme="light"] .tabular-nums,
+html[data-theme="light"] [data-numeric="true"] {
+  font-variant-numeric: tabular-nums;
+}
+
+/* =========================================================================== */
+/* ANIMATED KEYFRAMES (paused when tab hidden or prefers-reduced-motion)       */
+/* =========================================================================== */
+@keyframes luminaTealDrift {
+  0% { background-position: 0% 35%; }
+  50% { background-position: 100% 65%; }
+  100% { background-position: 0% 35%; }
+}
+
+@keyframes luminaMeshDrift {
+  0% { transform: translate(-2%, -1%) scale(1.06) rotate(-5deg); }
+  100% { transform: translate(4%, 4%) scale(1.13) rotate(5deg); }
+}
+
+/* =========================================================================== */
+/* BUTTON SYSTEM: LIQUID TEAL & SEA GLASS SATIN                                */
+/* =========================================================================== */
+html[data-theme="light"] .lumina-btn-cta,
+html[data-theme="light"] .pill-btn-gold,
+html[data-theme="light"] .pill-btn:not(.pill-btn-secondary):not(.pill-btn-outline) {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid rgba(3, 104, 115, 0.28);
+  transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1),
+    box-shadow 0.22s ease,
+    color 0.22s ease,
+    border-color 0.22s ease;
+}
+
+html[data-theme="light"][data-preview-button="liquid"] .lumina-btn-cta,
+html[data-theme="light"][data-preview-button="liquid"] .pill-btn-gold,
+html[data-theme="light"][data-preview-button="liquid"] .pill-btn:not(.pill-btn-secondary):not(.pill-btn-outline),
+html[data-theme="light"]:not([data-preview-button]) .lumina-btn-cta,
+html[data-theme="light"]:not([data-preview-button]) .pill-btn-gold,
+html[data-theme="light"]:not([data-preview-button]) .pill-btn:not(.pill-btn-secondary):not(.pill-btn-outline) {
+  background-image: var(--liquid-teal) !important;
+  background-size: 210% 210%;
+  animation: luminaTealDrift 9s ease-in-out infinite;
+  color: #FFFFFF !important;
+  box-shadow: 0 6px 18px rgba(3, 104, 115, 0.20), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+
+html[data-theme="light"][data-preview-button="liquid"] .lumina-btn-cta *,
+html[data-theme="light"][data-preview-button="liquid"] .pill-btn-gold *,
+html[data-theme="light"][data-preview-button="liquid"] .pill-btn:not(.pill-btn-secondary):not(.pill-btn-outline) *,
+html[data-theme="light"]:not([data-preview-button]) .lumina-btn-cta *,
+html[data-theme="light"]:not([data-preview-button]) .pill-btn-gold *,
+html[data-theme="light"]:not([data-preview-button]) .pill-btn:not(.pill-btn-secondary):not(.pill-btn-outline) * {
+  color: #FFFFFF !important;
+}
+
+html[data-theme="light"][data-preview-button="satin"] .lumina-btn-cta,
+html[data-theme="light"][data-preview-button="satin"] .pill-btn-gold,
+html[data-theme="light"][data-preview-button="satin"] .pill-btn:not(.pill-btn-secondary):not(.pill-btn-outline) {
+  background-image: var(--sea-glass-satin) !important;
+  background-color: #D8F2ED !important;
+  background-size: 160% 160%;
+  color: #173437 !important;
+  border-color: #8FD5CD !important;
+  box-shadow: 0 4px 14px rgba(3, 104, 115, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.72);
+}
+
+html[data-theme="light"][data-preview-button="satin"] .lumina-btn-cta *,
+html[data-theme="light"][data-preview-button="satin"] .pill-btn-gold *,
+html[data-theme="light"][data-preview-button="satin"] .pill-btn:not(.pill-btn-secondary):not(.pill-btn-outline) * {
+  color: #173437 !important;
+}
+
+html[data-theme="light"] .lumina-btn-cta:hover:not(:disabled),
+html[data-theme="light"] .pill-btn-gold:hover:not(:disabled),
+html[data-theme="light"] .pill-btn:not(.pill-btn-secondary):not(.pill-btn-outline):hover:not(:disabled) {
+  transform: translateY(-1px) scale(1.015);
+  box-shadow: 0 10px 24px rgba(3, 104, 115, 0.24);
+}
+
+html[data-theme="light"] .lumina-btn-cta:active:not(:disabled),
+html[data-theme="light"] .pill-btn-gold:active:not(:disabled),
+html[data-theme="light"] .pill-btn:not(.pill-btn-secondary):not(.pill-btn-outline):active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+html[data-theme="light"] .lumina-btn-cta:focus-visible,
+html[data-theme="light"] .pill-btn-gold:focus-visible,
+html[data-theme="light"] .pill-btn:not(.pill-btn-secondary):not(.pill-btn-outline):focus-visible {
+  outline: 2px solid #036873;
+  outline-offset: 2px;
+}
+
+html[data-theme="light"] .lumina-btn-cta:disabled,
+html[data-theme="light"] .pill-btn-gold:disabled,
+html[data-theme="light"] .pill-btn:not(.pill-btn-secondary):not(.pill-btn-outline):disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  animation: none;
+}
+
+/* Reference circular wipe CTA (.lm-invert) */
+html[data-theme="light"] .lm-invert {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  height: 46px;
+  border-radius: 999px;
+  background: var(--brand);
+  color: #FFFFFF;
+  border: 1px solid rgba(3, 104, 115, 0.35);
+  padding: 0 22px 0 54px;
+  overflow: hidden;
+  isolation: isolate;
+  transition: color 0.32s ease, transform 0.22s ease, background 0.28s ease;
+}
+
+html[data-theme="light"] .lm-invert::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  left: 4px;
+  top: 4px;
+  bottom: 4px;
+  width: 36px;
+  border-radius: 999px;
+  background: #FEFEFC;
+  transition: width 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+html[data-theme="light"] .lm-invert .lm-arrow {
+  position: absolute;
+  left: 4px;
+  top: 4px;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  color: #036873;
+}
+
+html[data-theme="light"] .lm-invert:is(:hover, :focus-visible) {
+  color: #143B40;
+}
+
+html[data-theme="light"] .lm-invert:is(:hover, :focus-visible)::before {
+  width: calc(100% - 8px);
+}
+
+html[data-theme="light"][data-preview-button="satin"] .lm-invert {
+  background-image: var(--sea-glass-satin);
+  color: #173437;
+  border-color: #B5E9E3;
+}
+
+/* Reference sliding-arrow button (.lm-industrial) */
+html[data-theme="light"] .lm-industrial {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  height: 44px;
+  padding: 4px 4px 4px 16px;
+  border-radius: 12px;
+  background: #FEFEFC;
+  border: 1px solid #CDDED9;
+  color: #173437;
+  transition: border-color 0.25s ease, box-shadow 0.25s ease;
+}
+
+html[data-theme="light"] .lm-industrial .lm-arrow {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  background: #73D9CF;
+  color: #143B40;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  transition: background 0.25s ease, color 0.25s ease;
+}
+
+html[data-theme="light"] .lm-industrial .lm-arrow svg {
+  transition: transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+html[data-theme="light"] .lm-industrial:is(:hover, :focus-visible) {
+  border-color: #036873;
+  box-shadow: var(--shadow-sm);
+}
+
+html[data-theme="light"] .lm-industrial:is(:hover, :focus-visible) .lm-arrow {
+  background: #036873;
+  color: #FFFFFF;
+}
+
+html[data-theme="light"] .lm-industrial:is(:hover, :focus-visible) .lm-arrow svg {
+  transform: translateX(3px);
+}
+
+/* =========================================================================== */
+/* AUTHENTICATION ANIMATED MESH GRADIENT (Light Mode only)                     */
+/* =========================================================================== */
+html[data-theme="light"] .auth-mesh-surface {
+  position: relative;
+  overflow: hidden;
+  background: var(--mesh-base);
+  color: var(--panel-ink);
+  border: 1px solid var(--line);
+}
+
+html[data-theme="light"] .auth-mesh-surface::before {
+  content: "";
+  position: absolute;
+  inset: -18%;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse at 18% 18%, var(--mesh-1) 0%, transparent 52%),
+    radial-gradient(ellipse at 82% 22%, var(--mesh-3) 0%, transparent 55%),
+    radial-gradient(ellipse at 26% 84%, var(--mesh-2) 0%, transparent 56%),
+    radial-gradient(ellipse at 78% 82%, var(--mesh-4) 0%, transparent 52%),
+    radial-gradient(ellipse at 52% 52%, var(--mesh-5) 0%, transparent 60%);
+  filter: blur(28px);
+  opacity: 0.92;
+  animation: luminaMeshDrift 18s ease-in-out infinite alternate;
+}
+
+html[data-theme="light"] .auth-mesh-surface > * {
+  position: relative;
+  z-index: 1;
+}
+
+/* Orb hue-shift in light mode only (keeps exact existing animation asset!) */
+html[data-theme="light"] .lumina-orb-image {
+  filter: hue-rotate(165deg);
+}
+
+/* Keep light-mode primary CTA labels readable inside legacy EditorialButton */
+html[data-theme="light"] button[class*="bg-[var(--primary-action)]"],
+html[data-theme="light"] button[class*="bg-[var(--accent)]"] {
+  transition: transform 0.18s ease, box-shadow 0.2s ease, background-color 0.2s ease;
+}
+
+html[data-theme="light"][data-preview-button="liquid"] button[class*="bg-[var(--accent)]"]:not(:disabled):not([role="tab"]),
+html[data-theme="light"][data-preview-button="liquid"] button[class*="bg-[var(--primary-action)]"]:not(:disabled):not([role="tab"]) {
+  background-image: var(--liquid-teal) !important;
+  background-size: 200% 200%;
+  animation: luminaTealDrift 10s ease-in-out infinite;
+  color: #FFFFFF !important;
+}
+
+html[data-theme="light"][data-preview-button="satin"] button[class*="bg-[var(--accent)]"]:not(:disabled):not([role="tab"]),
+html[data-theme="light"][data-preview-button="satin"] button[class*="bg-[var(--primary-action)]"]:not(:disabled):not([role="tab"]) {
+  background-image: var(--sea-glass-satin) !important;
+  background-color: #D8F2ED !important;
+  color: #173437 !important;
+  border-color: #8FD5CD !important;
+}
+
+/* =========================================================================== */
+/* LIGHT-MODE COMPONENT REMAPPING: OBSOLETE COPPER/BROWN/GOLD/BEIGE -> TEAL    */
+/* Strictly under html[data-theme="light"] — ZERO impact on Dark Mode!         */
+/* =========================================================================== */
+html[data-theme="light"] .text-\[\#2B1A14\],
+html[data-theme="light"] .text-\[\#111827\] {
+  color: #181818 !important;
+}
+
+html[data-theme="light"] .text-\[\#796354\],
+html[data-theme="light"] .text-\[\#7C695D\],
+html[data-theme="light"] .text-\[\#475569\] {
+  color: #536664 !important;
+}
+
+html[data-theme="light"] .text-\[\#B87333\],
+html[data-theme="light"] .text-\[\#955025\],
+html[data-theme="light"] .text-\[\#754321\],
+html[data-theme="light"] .text-\[\#B08D57\],
+html[data-theme="light"] .text-\[\#BA7645\],
+html[data-theme="light"] .text-\[\#C18A66\] {
+  color: #036873 !important;
+}
+
+html[data-theme="light"] .bg-\[\#F7F0E9\],
+html[data-theme="light"] .bg-\[\#F8F3EE\],
+html[data-theme="light"] .bg-\[\#EDE3DC\],
+html[data-theme="light"] .bg-\[\#FAF8F4\],
+html[data-theme="light"] .bg-\[\#F5F2EB\] {
+  background-color: #E1EEEA !important;
+}
+
+html[data-theme="light"] .bg-\[\#B87333\],
+html[data-theme="light"] .bg-\[\#955025\],
+html[data-theme="light"] .bg-\[\#B08D57\] {
+  background-color: #036873 !important;
+}
+
+html[data-theme="light"] .bg-\[\#E3AD83\] {
+  background-color: #73D9CF !important;
+}
+
+html[data-theme="light"] .bg-\[\#2B1A14\] {
+  background-color: #036873 !important;
+}
+
+html[data-theme="light"] .border-\[\#D8C6B9\],
+html[data-theme="light"] .border-\[\#E5E1D8\],
+html[data-theme="light"] .border-\[\#EDE3DC\],
+html[data-theme="light"] .border-\[\#E5E1D8\]\/70 {
+  border-color: #CDDED9 !important;
+}
+
+html[data-theme="light"] .border-\[\#955025\],
+html[data-theme="light"] .border-\[\#955025\]\/40,
+html[data-theme="light"] .border-\[\#955025\]\/30,
+html[data-theme="light"] .border-\[\#B87333\],
+html[data-theme="light"] .border-\[\#B08D57\]\/30,
+html[data-theme="light"] .border-\[\#B08D57\]\/40 {
+  border-color: rgba(3, 104, 115, 0.35) !important;
+}
+
+html[data-theme="light"] .bg-\[rgba\(176\,141\,87\,0\.10\)\] {
+  background-color: rgba(3, 104, 115, 0.10) !important;
+}
+
+html[data-theme="light"] .bg-\[rgba\(149\,80\,37\,0\.10\)\],
+html[data-theme="light"] .bg-\[rgba\(184\,115\,51\,0\.10\)\] {
+  background-color: rgba(45, 166, 154, 0.12) !important;
+}
+
+html[data-theme="light"] .hover\:bg-\[\#F8F3EE\]:hover,
+html[data-theme="light"] .hover\:bg-\[\#F7F0E9\]:hover {
+  background-color: #D7E9E4 !important;
+}
+
+html[data-theme="light"] .hover\:border-\[\#B87333\]:hover,
+html[data-theme="light"] .hover\:border-\[\#955025\]:hover {
+  border-color: #2DA69A !important;
+}
+
+/* Light-mode elevated glass cards */
+html[data-theme="light"] .lumina-elevated {
+  background-color: rgba(254, 254, 252, 0.90) !important;
+  border-color: #CDDED9 !important;
+  box-shadow: var(--shadow) !important;
+}
+
+/* Light-mode Recharts grid & axis readability */
+html[data-theme="light"] .recharts-cartesian-grid line {
+  stroke: #CDDED9 !important;
+}
+
+html[data-theme="light"] .recharts-text {
+  fill: #536664 !important;
+}
+
+/* Pause expensive animations when tab is hidden */
+html[data-page-hidden="true"] .auth-mesh-surface::before,
+html[data-page-hidden="true"] .lumina-btn-cta,
+html[data-page-hidden="true"] .pill-btn-gold,
+html[data-page-hidden="true"] .pill-btn:not(.pill-btn-secondary):not(.pill-btn-outline),
+html[data-page-hidden="true"] button[class*="bg-[var(--accent)]"],
+html[data-page-hidden="true"] button[class*="bg-[var(--primary-action)]"] {
+  animation-play-state: paused !important;
+}
+
+/* Respect reduced motion preferences */
+@media (prefers-reduced-motion: reduce) {
+  html[data-theme="light"] .auth-mesh-surface::before,
+  html[data-theme="light"] .lumina-btn-cta,
+  html[data-theme="light"] .pill-btn-gold,
+  html[data-theme="light"] .pill-btn:not(.pill-btn-secondary):not(.pill-btn-outline),
+  html[data-theme="light"] button[class*="bg-[var(--accent)]"],
+  html[data-theme="light"] button[class*="bg-[var(--primary-action)]"] {
+    animation: none !important;
+    transition: none !important;
+  }
+}

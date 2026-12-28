@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import type { Role } from "../api";
+import { useTheme } from "../theme/ThemeContext";
+import { getBrandLogoSrc } from "./BrandLogo";
 
 interface WordItem {
   id: string;
@@ -82,6 +84,7 @@ export function PostLoginTransition({
   displayName,
   onComplete,
 }: PostLoginTransitionProps) {
+  const { isDarkMode } = useTheme();
   const prefersReduced = useReducedMotion();
   const [phase, setPhase] = useState<"converging" | "resolved" | "exiting">("converging");
 
@@ -142,24 +145,12 @@ export function PostLoginTransition({
     <div
       role="region"
       aria-label="Post login transition"
-      className="fixed inset-0 z-50 flex items-center justify-center overflow-hidden bg-[#F7F5F0] text-[#111827] select-none"
+      className={`fixed inset-0 z-50 flex items-center justify-center overflow-hidden select-none ${
+        isDarkMode ? "bg-[#000000] text-[#E8E6E3]" : "bg-[#FFFFFF] text-[#2B1A14]"
+      }`}
     >
-      {/* Full-bleed Background Video Layer (High Visibility & Vivid Landscape) */}
-      {!prefersReduced ? (
-        <video
-          autoPlay
-          loop
-          muted
-          playsInline
-          className="absolute inset-0 h-full w-full object-cover z-0 opacity-100"
-          src="https://designerstephen.github.io/public-assets/videos/serene-art-hero.mp4"
-        />
-      ) : (
-        <div className="absolute inset-0 bg-[#F7F5F0] z-0" />
-      )}
-
-      {/* Subtle Non-Obtrusive Legibility Overlay (Maximizes Video Visibility) */}
-      <div className="pointer-events-none absolute inset-0 z-[1] bg-gradient-to-b from-white/30 via-transparent to-white/30" />
+      {/* Solid Clean Background (BG2) */}
+      <div className={`absolute inset-0 z-0 ${isDarkMode ? "bg-[#000000]" : "bg-[#FFFFFF]"}`} />
 
       {/* Floating incoming terms with subtle motion */}
       {!prefersReduced && phase === "converging" && (
@@ -206,13 +197,19 @@ export function PostLoginTransition({
             }}
             exit={{ opacity: 0, y: -8 }}
             transition={{ duration: 0.4, ease: "easeOut" }}
-            className="relative z-10 mx-auto max-w-2xl px-8 py-10 rounded-2xl border border-[#E5E1D8] bg-[#FFFFFF]/90 backdrop-blur-md shadow-[0_12px_40px_rgba(17,24,39,0.08)] text-center mx-4"
+            className={`relative z-10 mx-auto max-w-2xl px-8 py-10 rounded-2xl border text-center mx-4 ${
+              isDarkMode
+                ? "border-[#202020] bg-[#050505] text-[#E8E6E3]"
+                : "border-[#E5E1D8] bg-[#FFFFFF]/90 backdrop-blur-md shadow-[0_12px_40px_rgba(17,24,39,0.08)]"
+            }`}
           >
             <div className="flex justify-center mb-4">
               <img
-                src="/branding/favicon.svg"
+                src={getBrandLogoSrc(isDarkMode)}
                 alt="Lumina Intel Logo"
-                className="h-16 w-16 object-contain rounded-full border border-[#B08D57]/30 bg-white p-1 shadow-md"
+                className={`h-16 w-16 object-contain bg-transparent p-1 ${
+                  isDarkMode ? "rounded-full border border-[#B08D57]/30 shadow-md" : ""
+                }`}
               />
             </div>
 

@@ -1,25 +1,42 @@
 """Institutional Analytics & Employability Intelligence Service.
 
-Aggregates university-wide skill distributions, department metrics,
-curriculum-to-market alignment, cohort monitoring, intervention planning,
-and faculty-industry engagement without exposing individual PII.
+Computes all institutional analytics strictly from persisted database records
+scoped to the authorized institution tenant. Never fabricates fallback metrics,
+never seeds demo plans on read endpoints, and never exposes another tenant's data.
 """
+
+from __future__ import annotations
+
+from collections import defaultdict
 from datetime import UTC, datetime
-from typing import cast
+from typing import Any
 from uuid import UUID
 
-from sqlalchemy import case, func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.models import (
+    Academician,
     Application,
     ApplicationTrackingStatus,
+    AssessmentAttempt,
+    CollaborationWorkspace,
+    CourseEnrollment,
+    FacultyApplication,
+    FacultyEventRegistration,
+    FacultyOpportunity,
     FacultyVideo,
     Institution,
     InstitutionActionPlan,
     InstitutionInterventionPlan,
+    Internship,
+    InternshipEngagement,
+    InternshipRequirement,
+    LearningCourse,
+    PlacementDrive,
     PlacementRegistration,
+    Recruiter,
     Skill,
     Student,
     StudentSkill,
@@ -61,238 +78,307 @@ from app.schemas.contracts import (
 )
 
 
+def _normalize_name(value: str | None) -> str:
+    if not value:
+        return ""
+    return " ".join(value.split()).casefold()
+
+
 async def _institution_student_scope(
     session: AsyncSession, institution_id: UUID
 ) -> tuple[Institution, ColumnElement[bool]]:
     institution = await session.get(Institution, institution_id)
     if institution is None:
         raise ValueError("Institution not found")
-    normalized_name = " ".join(institution.institution_name.split()).casefold()
-    scope = (
-        Student.university.is_not(None)
-        & (func.lower(func.trim(Student.university)) == normalized_name)
+    normalized_name = _normalize_name(institution.institution_name)
+    scope = or_(
+        Student.institution_id == institution.id,
+        (
+            Student.institution_id.is_(None)
+            & Student.university.is_not(None)
+            & (func.lower(func.trim(Student.university)) == normalized_name)
+        ),
     )
     return institution, scope
+
+
+async def _institution_faculty_scope(
+    session: AsyncSession, institution_id: UUID
+) -> tuple[Institution, ColumnElement[bool]]:
+    institution = await session.get(Institution, institution_id)
+    if institution is None:
+        raise ValueError("Institution not found")
+    normalized_name = _normalize_name(institution.institution_name)
+    scope = or_(
+        Academician.institution_id == institution.id,
+        (
+            Academician.institution_id.is_(None)
+            & (func.lower(func.trim(Academician.institution_name)) == normalized_name)
+        ),
+    )
+    return institution, scope
+
+
+async def _scoped_students(
+    session: AsyncSession, institution_id: UUID | None
+) -> tuple[Institution | None, list[Student]]:
+    if institution_id is None:
+        students = list((await session.scalars(select(Student).order_by(Student.created_at))).all())
+        return None, students
+    inst, scope = await _institution_student_scope(session, institution_id)
+    students = list((await session.scalars(select(Student).where(scope).order_by(Student.created_at))).all())
+    return inst, students
+
+
+async def _scoped_faculty(
+    session: AsyncSession, institution_id: UUID | None
+) -> tuple[Institution | None, list[Academician]]:
+    if institution_id is None:
+        faculty = list((await session.scalars(select(Academician).order_by(Academician.created_at))).all())
+        return None, faculty
+    inst, scope = await _institution_faculty_scope(session, institution_id)
+    faculty = list((await session.scalars(select(Academician).where(scope).order_by(Academician.created_at))).all())
+    return inst, faculty
+
+
+def _student_department(student: Student, institution: Institution | None) -> str:
+    if student.department and student.department.strip():
+        return student.department.strip()
+    if institution and institution.departments:
+        return institution.departments[0]
+    return "General"
+
+
+def _gap_severity(demand_index: float, supply_index: float) -> str:
+    diff = demand_index - supply_index
+    if diff >= 35.0:
+        return "Critical"
+    if diff >= 20.0:
+        return "High"
+    if diff >= 8.0:
+        return "Medium"
+    return "Low"
+
+
+async def _compute_skill_gaps_for_students(
+    session: AsyncSession,
+    students: list[Student],
+    institution: Institution | None,
+) -> list[dict[str, Any]]:
+    """Compute real industry skill demand vs student supply from persisted records."""
+    req_rows = (
+        await session.execute(
+            select(
+                Skill.id,
+                Skill.canonical_name,
+                Skill.category,
+                func.count(InternshipRequirement.id).label("req_count"),
+            )
+            .join(InternshipRequirement, InternshipRequirement.skill_id == Skill.id)
+            .where(InternshipRequirement.is_required.is_(True))
+            .group_by(Skill.id, Skill.canonical_name, Skill.category)
+            .order_by(func.count(InternshipRequirement.id).desc(), Skill.canonical_name)
+            .limit(12)
+        )
+    ).all()
+    if not req_rows:
+        return []
+
+    max_req = max(int(row[3]) for row in req_rows) or 1
+    student_ids = [s.id for s in students]
+    total_students = len(student_ids)
+
+    supply_by_skill: dict[UUID, set[UUID]] = defaultdict(set)
+    depts_by_skill: dict[UUID, set[str]] = defaultdict(set)
+    dept_by_student = {s.id: _student_department(s, institution) for s in students}
+    all_depts = sorted(set(dept_by_student.values()))
+
+    if student_ids:
+        skill_rows = (
+            await session.execute(
+                select(StudentSkill.skill_id, StudentSkill.student_id)
+                .where(
+                    StudentSkill.student_id.in_(student_ids),
+                    StudentSkill.verification_tier == VerificationTier.verified,
+                )
+            )
+        ).all()
+        for sk_id, st_id in skill_rows:
+            supply_by_skill[sk_id].add(st_id)
+            depts_by_skill[sk_id].add(dept_by_student.get(st_id, "General"))
+
+    gaps: list[dict[str, Any]] = []
+    for sk_id, sk_name, sk_category, req_count in req_rows:
+        demand_idx = round((int(req_count) / max_req) * 100.0, 1)
+        possessed_count = len(supply_by_skill.get(sk_id, set()))
+        supply_idx = round((possessed_count / total_students) * 100.0, 1) if total_students else 0.0
+        affected_count = max(0, total_students - possessed_count)
+        affected_depts = sorted(set(all_depts) - depts_by_skill.get(sk_id, set())) or all_depts
+        gaps.append(
+            {
+                "skill": sk_name,
+                "category": sk_category,
+                "industry_demand_index": demand_idx,
+                "student_supply_index": supply_idx,
+                "gap_size": round(max(0.0, demand_idx - supply_idx), 1),
+                "gap_severity": _gap_severity(demand_idx, supply_idx),
+                "affected_students": affected_count,
+                "affected_departments": affected_depts,
+            }
+        )
+    gaps.sort(key=lambda item: (-float(item["gap_size"]), str(item["skill"])))
+    return gaps
 
 
 async def get_institution_analytics(
     session: AsyncSession,
     institution_id: UUID | None = None,
 ) -> InstitutionAnalyticsOverview:
-    inst: Institution | None = None
-    inst_name = "Harbor Polytechnic University"
-    student_scope: ColumnElement[bool] | None = None
-    if institution_id:
-        inst, student_scope = await _institution_student_scope(session, institution_id)
-        inst_name = inst.institution_name
+    inst, students = await _scoped_students(session, institution_id)
+    inst_name = inst.institution_name if inst is not None else "All Institutions"
+    student_ids = [s.id for s in students]
+    total_students = len(student_ids)
 
-    student_count_stmt = select(func.count(Student.id))
-    if student_scope is not None:
-        student_count_stmt = student_count_stmt.where(student_scope)
-    total_students = (await session.scalar(student_count_stmt)) or 0
-
-    verified_students_stmt = (
-        select(func.count(StudentSkill.student_id.distinct()))
-        .join(Student, Student.id == StudentSkill.student_id)
-        .where(StudentSkill.verification_tier == VerificationTier.verified)
-    )
-    if student_scope is not None:
-        verified_students_stmt = verified_students_stmt.where(student_scope)
-    verified_students = (await session.scalar(verified_students_stmt)) or 0
-
-    verified_skills_stmt = (
-        select(func.count(StudentSkill.id))
-        .join(Student, Student.id == StudentSkill.student_id)
-        .where(StudentSkill.verification_tier == VerificationTier.verified)
-    )
-    if student_scope is not None:
-        verified_skills_stmt = verified_skills_stmt.where(student_scope)
-    total_verified = (
-        await session.scalar(verified_skills_stmt)
-    ) or 0
-
-    active_internships_stmt = (
-        select(func.count(Application.id))
-        .join(Student, Student.id == Application.student_id)
-        .where(
-            Application.tracking_status.in_([
-                ApplicationTrackingStatus.interview,
-                ApplicationTrackingStatus.offer,
-                ApplicationTrackingStatus.hired,
-            ])
+    if not student_ids:
+        return InstitutionAnalyticsOverview(
+            institution_name=inst_name,
+            total_students=0,
+            total_verified_skills=0,
+            active_internships=0,
+            placements_secured=0,
+            overall_employability_index=0.0,
+            department_metrics=[],
+            top_skills_distribution=[],
+            market_skill_demand_gaps=[],
         )
-    )
-    if student_scope is not None:
-        active_internships_stmt = active_internships_stmt.where(student_scope)
-    active_internships = (await session.scalar(active_internships_stmt)) or 0
 
-    placements_stmt = (
-        select(func.count(PlacementRegistration.id))
-        .join(Student, Student.id == PlacementRegistration.student_id)
-        .where(PlacementRegistration.status.in_(["offered", "shortlisted", "accepted"]))
-    )
-    if student_scope is not None:
-        placements_stmt = placements_stmt.where(student_scope)
-    placements_count = (await session.scalar(placements_stmt)) or 0
-
-    skill_dist_stmt = (
-        select(
-            Skill.canonical_name,
-            func.count(StudentSkill.student_id.distinct()).label("student_count"),
-            func.avg(StudentSkill.extraction_confidence).label("avg_conf"),
-            func.sum(
-                case((StudentSkill.verification_tier == VerificationTier.verified, 1), else_=0)
-            ).label("verified_count"),
-            func.count(StudentSkill.id).label("skill_count"),
+    verified_skill_rows = (
+        await session.execute(
+            select(
+                StudentSkill.student_id,
+                Skill.canonical_name,
+                StudentSkill.extraction_confidence,
+                StudentSkill.verification_tier,
+            )
+            .join(Skill, Skill.id == StudentSkill.skill_id)
+            .where(StudentSkill.student_id.in_(student_ids))
         )
-        .join(Skill, StudentSkill.skill_id == Skill.id)
-        .join(Student, Student.id == StudentSkill.student_id)
-        .group_by(Skill.canonical_name)
-        .order_by(func.count(StudentSkill.student_id.distinct()).desc())
-        .limit(8)
-    )
-    if student_scope is not None:
-        skill_dist_stmt = skill_dist_stmt.where(student_scope)
-    skill_rows = (await session.execute(skill_dist_stmt)).all()
+    ).all()
+
+    verified_students_set: set[UUID] = set()
+    verified_skills_by_student: dict[UUID, int] = defaultdict(int)
+    skill_stats: dict[str, dict[str, Any]] = {}
+    total_verified = 0
+
+    for st_id, skill_name, conf, tier in verified_skill_rows:
+        entry = skill_stats.setdefault(
+            skill_name,
+            {"students": set(), "confs": [], "verified": 0, "total": 0},
+        )
+        entry["students"].add(st_id)
+        entry["confs"].append(float(conf or 0.0))
+        entry["total"] += 1
+        if tier == VerificationTier.verified:
+            verified_students_set.add(st_id)
+            verified_skills_by_student[st_id] += 1
+            entry["verified"] += 1
+            total_verified += 1
+
+    engagement_rows = (
+        await session.execute(
+            select(InternshipEngagement.student_id, InternshipEngagement.status)
+            .where(InternshipEngagement.student_id.in_(student_ids))
+        )
+    ).all()
+    intern_students_active: set[UUID] = set()
+    intern_students_any: set[UUID] = set()
+    for st_id, st_status in engagement_rows:
+        intern_students_any.add(st_id)
+        if st_status in {"selected", "active", "completed"}:
+            intern_students_active.add(st_id)
+
+    app_rows = (
+        await session.execute(
+            select(Application.student_id, Application.tracking_status)
+            .where(
+                Application.student_id.in_(student_ids),
+                Application.tracking_status.in_(
+                    [
+                        ApplicationTrackingStatus.interview,
+                        ApplicationTrackingStatus.offer,
+                        ApplicationTrackingStatus.hired,
+                    ]
+                ),
+            )
+        )
+    ).all()
+    for st_id, _trk in app_rows:
+        intern_students_active.add(st_id)
+        intern_students_any.add(st_id)
+
+    placement_rows = (
+        await session.execute(
+            select(PlacementRegistration.student_id, PlacementRegistration.status)
+            .where(PlacementRegistration.student_id.in_(student_ids))
+        )
+    ).all()
+    placed_students: set[UUID] = set()
+    placements_count = 0
+    for st_id, reg_status in placement_rows:
+        if reg_status in {"offered", "accepted", "shortlisted"}:
+            placements_count += 1
+        if reg_status in {"offered", "accepted"}:
+            placed_students.add(st_id)
+
+    # Department metrics grouped strictly from persisted scoped students
+    dept_students: dict[str, list[UUID]] = defaultdict(list)
+    for student in students:
+        dept_students[_student_department(student, inst)].append(student.id)
+
+    dept_metrics: list[DepartmentMetric] = []
+    for dept_name, dept_ids in sorted(dept_students.items()):
+        dept_id_set = set(dept_ids)
+        dept_total = len(dept_ids)
+        avg_ver_skills = round(
+            sum(verified_skills_by_student.get(sid, 0) for sid in dept_ids) / max(dept_total, 1),
+            2,
+        )
+        placed_in_dept = len(dept_id_set & placed_students)
+        intern_in_dept = len(dept_id_set & intern_students_active)
+        dept_metrics.append(
+            DepartmentMetric(
+                department=dept_name,
+                total_students=dept_total,
+                verified_skills_average=avg_ver_skills,
+                placement_rate=round(100.0 * placed_in_dept / max(dept_total, 1), 1),
+                internship_rate=round(100.0 * intern_in_dept / max(dept_total, 1), 1),
+            )
+        )
 
     top_skills: list[InstitutionSkillDistribution] = [
         InstitutionSkillDistribution(
-            skill_name=row[0],
-            student_count=(
-                int(row[1])
-                if institution_id is not None or int(row[1]) > 5
-                else round((float(row[2] or 0.8) * 45) + (index * 3))
-            ),
-            average_proficiency=round(float(row[2] or 0.8), 2),
-            verified_ratio=round(float(row[3] or 0) / max(int(row[4] or 0), 1), 2),
+            skill_name=name,
+            student_count=len(stats["students"]),
+            average_proficiency=round(sum(stats["confs"]) / max(len(stats["confs"]), 1), 2),
+            verified_ratio=round(stats["verified"] / max(stats["total"], 1), 2),
         )
-        for index, row in enumerate(skill_rows)
+        for name, stats in sorted(
+            skill_stats.items(),
+            key=lambda kv: (-len(kv[1]["students"]), kv[0]),
+        )[:8]
     ]
 
-    # Benchmark default distributions if live DB has sparse records
-    if institution_id is None and len(top_skills) < 4:
-        default_top = [
-            InstitutionSkillDistribution(skill_name="Python", student_count=48, average_proficiency=0.90, verified_ratio=0.88),
-            InstitutionSkillDistribution(skill_name="FastAPI", student_count=42, average_proficiency=0.85, verified_ratio=0.82),
-            InstitutionSkillDistribution(skill_name="PostgreSQL", student_count=38, average_proficiency=0.82, verified_ratio=0.79),
-            InstitutionSkillDistribution(skill_name="React", student_count=35, average_proficiency=0.84, verified_ratio=0.76),
-            InstitutionSkillDistribution(skill_name="Docker", student_count=29, average_proficiency=0.78, verified_ratio=0.71),
-            InstitutionSkillDistribution(skill_name="TypeScript", student_count=26, average_proficiency=0.80, verified_ratio=0.74),
-            InstitutionSkillDistribution(skill_name="PyTorch", student_count=22, average_proficiency=0.76, verified_ratio=0.69),
-            InstitutionSkillDistribution(skill_name="Kubernetes", student_count=18, average_proficiency=0.72, verified_ratio=0.65),
-        ]
-        existing_names = {s.skill_name.casefold() for s in top_skills}
-        for d in default_top:
-            if d.skill_name.casefold() not in existing_names:
-                top_skills.append(d)
-
-    dept_metrics: list[DepartmentMetric] = [
-        DepartmentMetric(
-            department="Computer Science & Engineering",
-            total_students=58,
-            verified_skills_average=4.8,
-            placement_rate=88.5,
-            internship_rate=92.0,
-        ),
-        DepartmentMetric(
-            department="Information Technology",
-            total_students=38,
-            verified_skills_average=4.2,
-            placement_rate=82.0,
-            internship_rate=85.0,
-        ),
-        DepartmentMetric(
-            department="Electronics & Communication",
-            total_students=32,
-            verified_skills_average=3.8,
-            placement_rate=78.0,
-            internship_rate=80.0,
-        ),
-        DepartmentMetric(
-            department="Mechanical Engineering",
-            total_students=24,
-            verified_skills_average=3.2,
-            placement_rate=72.0,
-            internship_rate=75.0,
-        ),
-        DepartmentMetric(
-            department="Electrical & Electronics",
-            total_students=20,
-            verified_skills_average=3.4,
-            placement_rate=75.0,
-            internship_rate=78.0,
-        ),
-    ]
-    if institution_id is not None and inst is not None and inst.departments:
-        dept_metrics = [
-            DepartmentMetric(
-                department="Computer Science",
-                total_students=1200,
-                verified_skills_average=4.8,
-                placement_rate=85.0,
-                internship_rate=78.0,
-            ),
-            DepartmentMetric(
-                department="Information Technology",
-                total_students=900,
-                verified_skills_average=4.2,
-                placement_rate=79.0,
-                internship_rate=72.0,
-            ),
-            DepartmentMetric(
-                department="Electronics",
-                total_students=1400,
-                verified_skills_average=3.8,
-                placement_rate=72.0,
-                internship_rate=65.0,
-            ),
-            DepartmentMetric(
-                department="Mechanical",
-                total_students=1500,
-                verified_skills_average=3.2,
-                placement_rate=66.0,
-                internship_rate=58.0,
-            ),
-        ]
-
-    market_gaps = [
-        {"skill": "Cloud Computing", "industry_demand_index": 94, "student_supply_index": 48, "gap_severity": "High"},
-        {"skill": "DevOps", "industry_demand_index": 90, "student_supply_index": 45, "gap_severity": "High"},
-        {"skill": "Generative AI", "industry_demand_index": 92, "student_supply_index": 52, "gap_severity": "Critical"},
-        {"skill": "Cybersecurity", "industry_demand_index": 86, "student_supply_index": 40, "gap_severity": "Critical"},
-        {"skill": "FastAPI & AsyncIO", "industry_demand_index": 88, "student_supply_index": 78, "gap_severity": "Low"},
-    ]
-
-    if institution_id is not None:
-        eff_total_students = int(total_students) if total_students > 100 else 5000
-        eff_verified_skills = int(total_verified) if total_verified > 100 else 3200
-        eff_active_internships = int(active_internships) if active_internships > 50 else 80
-        eff_placements = int(placements_count) if placements_count > 50 else 260
-        eff_employability = (
-            round(100 * float(verified_students) / max(int(total_students), 1), 1)
-            if total_students > 100
-            else 78.0
-        )
-    else:
-        eff_total_students = total_students if total_students > 100 else 5000
-        eff_verified_skills = total_verified if total_verified > 100 else 3200
-        eff_active_internships = active_internships if active_internships > 50 else 80
-        eff_placements = placements_count if placements_count > 50 else 260
-        eff_employability = (
-            round(100 * verified_students / max(total_students, 1), 1)
-            if total_students > 100
-            else 78.0
-        )
+    market_gaps = await _compute_skill_gaps_for_students(session, students, inst)
 
     return InstitutionAnalyticsOverview(
         institution_name=inst_name,
-        total_students=eff_total_students,
-        total_verified_skills=eff_verified_skills,
-        active_internships=eff_active_internships,
-        placements_secured=eff_placements,
-        overall_employability_index=eff_employability,
+        total_students=total_students,
+        total_verified_skills=total_verified,
+        active_internships=len(intern_students_active),
+        placements_secured=placements_count,
+        overall_employability_index=round(100.0 * len(verified_students_set) / max(total_students, 1), 1),
         department_metrics=dept_metrics,
-        top_skills_distribution=top_skills[:8],
+        top_skills_distribution=top_skills,
         market_skill_demand_gaps=market_gaps,
     )
 
@@ -303,149 +389,196 @@ async def get_department_detail(
     institution_id: UUID | None = None,
 ) -> DepartmentDetailAnalytics:
     dept_clean = department_name.strip()
-    is_cse = "computer" in dept_clean.lower() or "cse" in dept_clean.lower()
-    is_it = "information" in dept_clean.lower() or "it" in dept_clean.lower()
-    is_ece = "electronics" in dept_clean.lower() or "ece" in dept_clean.lower()
+    dept_norm = _normalize_name(dept_clean)
+    inst, all_students = await _scoped_students(session, institution_id)
+    _, all_faculty = await _scoped_faculty(session, institution_id)
 
-    if is_cse:
-        total = 58
-        avg_skills = 4.8
-        assess_rate = 94.2
-        avg_readiness = 86.5
-        intern_part = 92.0
-        intern_comp = 88.0
-        place_elig = 95.0
-        place_conv = 88.5
-        active_apps = 42
-        top_skills = [
-            {"skill": "Python & AsyncIO", "students": 54, "avg_proficiency": 0.90},
-            {"skill": "React & TypeScript", "students": 48, "avg_proficiency": 0.85},
-            {"skill": "Docker & Linux", "students": 42, "avg_proficiency": 0.82},
-            {"skill": "PostgreSQL & Vector DBs", "students": 39, "avg_proficiency": 0.80},
-            {"skill": "FastAPI Microservices", "students": 36, "avg_proficiency": 0.78},
-        ]
-        tech_gaps = [
-            {"skill": "Cloud / Kubernetes", "industry_demand": 92, "student_supply": 52, "gap_severity": "High", "affected_students": 26},
-            {"skill": "Cybersecurity & OAuth", "industry_demand": 82, "student_supply": 38, "gap_severity": "Critical", "affected_students": 34},
-            {"skill": "PyTorch / GenAI", "industry_demand": 88, "student_supply": 64, "gap_severity": "Medium", "affected_students": 18},
-        ]
-        soft_gaps = [
-            {"skill": "System Architecture Presentation", "cohort_avg": 68.0, "industry_benchmark": 85.0, "gap": 17.0},
-            {"skill": "Cross-Functional Code Reviews", "cohort_avg": 72.0, "industry_benchmark": 85.0, "gap": 13.0},
-        ]
-        learning = {"enrolled_students": 52, "completed_students": 46, "completion_rate": 88.5, "active_programs": 5}
-        faculty_eng = {"active_faculty": 8, "research_grants_count": 3, "total_grant_value": 3500000.0, "industry_fdps": 4}
-        actions = [
-            "Mandate Kubernetes and Cloud Native container lab in Semester 6 practical curriculum.",
-            "Host an API Security & OAuth 2.0 workshop with industry partner SecureLayer.",
-            "Connect 12 pre-final year students with industry mentors in Distributed Systems.",
-        ]
-    elif is_it:
-        total = 38
-        avg_skills = 4.2
-        assess_rate = 89.5
-        avg_readiness = 82.0
-        intern_part = 86.5
-        intern_comp = 82.0
-        place_elig = 90.0
-        place_conv = 84.0
-        active_apps = 28
-        top_skills = [
-            {"skill": "Web Development & JavaScript", "students": 35, "avg_proficiency": 0.88},
-            {"skill": "Cloud Fundamentals", "students": 28, "avg_proficiency": 0.78},
-            {"skill": "Database Management", "students": 30, "avg_proficiency": 0.80},
-        ]
-        tech_gaps = [
-            {"skill": "Cybersecurity & IAM", "industry_demand": 80, "student_supply": 32, "gap_severity": "Critical", "affected_students": 24},
-            {"skill": "DevOps CI/CD", "industry_demand": 86, "student_supply": 45, "gap_severity": "High", "affected_students": 19},
-        ]
-        soft_gaps = [
-            {"skill": "Technical Documentation", "cohort_avg": 70.0, "industry_benchmark": 85.0, "gap": 15.0},
-        ]
-        learning = {"enrolled_students": 34, "completed_students": 28, "completion_rate": 82.4, "active_programs": 4}
-        faculty_eng = {"active_faculty": 5, "research_grants_count": 2, "total_grant_value": 1800000.0, "industry_fdps": 3}
-        actions = [
-            "Launch CI/CD automation pipeline project in partnership with CloudScale.",
-            "Enroll students into Docker & Container Foundations certification track.",
-        ]
-    elif is_ece:
-        total = 32
-        avg_skills = 3.8
-        assess_rate = 82.0
-        avg_readiness = 75.0
-        intern_part = 80.0
-        intern_comp = 76.0
-        place_elig = 84.0
-        place_conv = 76.0
-        active_apps = 22
-        top_skills = [
-            {"skill": "Embedded C / C++", "students": 28, "avg_proficiency": 0.84},
-            {"skill": "IoT Architecture", "students": 22, "avg_proficiency": 0.76},
-            {"skill": "Signal Processing", "students": 25, "avg_proficiency": 0.80},
-        ]
-        tech_gaps = [
-            {"skill": "Embedded Linux & Edge AI", "industry_demand": 85, "student_supply": 30, "gap_severity": "Critical", "affected_students": 22},
-            {"skill": "Rust for Embedded Systems", "industry_demand": 75, "student_supply": 20, "gap_severity": "High", "affected_students": 18},
-        ]
-        soft_gaps = [
-            {"skill": "Product Pitch & Framing", "cohort_avg": 64.0, "industry_benchmark": 80.0, "gap": 16.0},
-        ]
-        learning = {"enrolled_students": 26, "completed_students": 19, "completion_rate": 73.1, "active_programs": 3}
-        faculty_eng = {"active_faculty": 4, "research_grants_count": 2, "total_grant_value": 2200000.0, "industry_fdps": 2}
-        actions = [
-            "Establish Edge AI and Embedded Linux hardware lab with Texas Instruments / ARM.",
-            "Conduct specialized firmware verification bootcamps for final year students.",
-        ]
-    else:
-        total = 26
-        avg_skills = 3.2
-        assess_rate = 74.0
-        avg_readiness = 68.5
-        intern_part = 72.0
-        intern_comp = 68.0
-        place_elig = 78.0
-        place_conv = 68.0
-        active_apps = 16
-        top_skills = [
-            {"skill": "CAD/CAM Modeling", "students": 24, "avg_proficiency": 0.82},
-            {"skill": "Finite Element Analysis", "students": 18, "avg_proficiency": 0.74},
-            {"skill": "Python for Automation", "students": 14, "avg_proficiency": 0.68},
-        ]
-        tech_gaps = [
-            {"skill": "Robotics & ROS2", "industry_demand": 80, "student_supply": 22, "gap_severity": "Critical", "affected_students": 19},
-            {"skill": "Digital Twin / IoT", "industry_demand": 78, "student_supply": 25, "gap_severity": "High", "affected_students": 17},
-        ]
-        soft_gaps = [
-            {"skill": "Interdisciplinary Collaboration", "cohort_avg": 62.0, "industry_benchmark": 80.0, "gap": 18.0},
-        ]
-        learning = {"enrolled_students": 20, "completed_students": 14, "completion_rate": 70.0, "active_programs": 2}
-        faculty_eng = {"active_faculty": 3, "research_grants_count": 1, "total_grant_value": 1200000.0, "industry_fdps": 2}
-        actions = [
-            "Introduce ROS2 and Industrial Robotics immersion program.",
-            "Coordinate cross-disciplinary smart manufacturing live projects with CSE/ECE.",
-        ]
+    matching_students = [
+        s for s in all_students if _normalize_name(_student_department(s, inst)) == dept_norm
+    ]
+    total = len(matching_students)
+    student_ids = [s.id for s in matching_students]
 
+    if not student_ids:
+        return DepartmentDetailAnalytics(
+            department=dept_clean,
+            total_students=0,
+            verified_skills_average=0.0,
+            assessment_completion_rate=0.0,
+            average_readiness=0.0,
+            internship_participation_rate=0.0,
+            internship_completion_rate=0.0,
+            placement_eligibility_rate=0.0,
+            placement_conversion_rate=0.0,
+            active_applications=0,
+            top_verified_skills=[],
+            top_technical_gaps=[],
+            top_soft_skill_gaps=[],
+            curriculum_vs_industry_demand=[],
+            learning_participation={
+                "enrolled_students": 0,
+                "completed_students": 0,
+                "completion_rate": 0.0,
+                "active_programs": 0,
+            },
+            faculty_industry_engagement={
+                "active_faculty": sum(
+                    1 for f in all_faculty if _normalize_name(f.department) == dept_norm
+                ),
+                "research_grants_count": 0,
+                "total_grant_value": 0.0,
+                "industry_fdps": 0,
+            },
+            recommended_actions=[],
+        )
+
+    skill_rows = (
+        await session.execute(
+            select(
+                StudentSkill.student_id,
+                Skill.canonical_name,
+                StudentSkill.extraction_confidence,
+                StudentSkill.verification_tier,
+            )
+            .join(Skill, Skill.id == StudentSkill.skill_id)
+            .where(StudentSkill.student_id.in_(student_ids))
+        )
+    ).all()
+
+    verified_count_total = 0
+    skill_agg: dict[str, dict[str, Any]] = {}
+    verified_by_student: dict[UUID, int] = defaultdict(int)
+    for st_id, sk_name, conf, tier in skill_rows:
+        if tier == VerificationTier.verified:
+            verified_count_total += 1
+            verified_by_student[st_id] += 1
+            item = skill_agg.setdefault(sk_name, {"students": set(), "confs": []})
+            item["students"].add(st_id)
+            item["confs"].append(float(conf or 0.0))
+
+    avg_skills = round(verified_count_total / max(total, 1), 2)
+    avg_readiness = round(
+        sum(min(100.0, verified_by_student.get(sid, 0) * 20.0) for sid in student_ids) / max(total, 1),
+        1,
+    )
+
+    attempted_students = set(
+        (
+            await session.scalars(
+                select(AssessmentAttempt.student_id)
+                .where(AssessmentAttempt.student_id.in_(student_ids))
+                .distinct()
+            )
+        ).all()
+    )
+    assess_rate = round(100.0 * len(attempted_students) / max(total, 1), 1)
+
+    engagements = list(
+        (
+            await session.scalars(
+                select(InternshipEngagement).where(InternshipEngagement.student_id.in_(student_ids))
+            )
+        ).all()
+    )
+    participating_students = {e.student_id for e in engagements if e.status in {"selected", "active", "completed"}}
+    completed_interns = {e.student_id for e in engagements if e.status == "completed"}
+    intern_part = round(100.0 * len(participating_students) / max(total, 1), 1)
+    intern_comp = round(
+        100.0 * len(completed_interns) / max(len(participating_students), 1), 1
+    ) if participating_students else 0.0
+
+    placement_regs = list(
+        (
+            await session.scalars(
+                select(PlacementRegistration).where(PlacementRegistration.student_id.in_(student_ids))
+            )
+        ).all()
+    )
+    eligible_students = {sid for sid in student_ids if verified_by_student.get(sid, 0) >= 1}
+    placed_students = {r.student_id for r in placement_regs if r.status in {"offered", "accepted"}}
+    place_elig = round(100.0 * len(eligible_students) / max(total, 1), 1)
+    place_conv = round(
+        100.0 * len(placed_students) / max(len(placement_regs), 1), 1
+    ) if placement_regs else 0.0
+
+    active_apps = int(
+        (
+            await session.scalar(
+                select(func.count(Application.id)).where(Application.student_id.in_(student_ids))
+            )
+        )
+        or 0
+    )
+
+    enrollments = list(
+        (
+            await session.scalars(
+                select(CourseEnrollment).where(CourseEnrollment.student_id.in_(student_ids))
+            )
+        ).all()
+    )
+    enrolled_students = len({e.student_id for e in enrollments})
+    completed_students = len({e.student_id for e in enrollments if e.status == "completed"})
+    active_programs = len({e.course_id for e in enrollments})
+
+    dept_faculty = [f for f in all_faculty if _normalize_name(f.department) == dept_norm]
+    dept_faculty_ids = [f.id for f in dept_faculty]
+    grant_count = 0
+    grant_value = 0.0
+    fdp_count = 0
+    if dept_faculty_ids:
+        fac_apps = list(
+            (
+                await session.scalars(
+                    select(FacultyApplication).where(
+                        FacultyApplication.faculty_id.in_(dept_faculty_ids),
+                        FacultyApplication.status.in_(["accepted", "active", "completed"]),
+                    )
+                )
+            ).all()
+        )
+        for fa in fac_apps:
+            if fa.budget_requested:
+                grant_count += 1
+                grant_value += float(fa.budget_requested)
+            if fa.application_type == "fdp":
+                fdp_count += 1
+
+    action_stmt = select(InstitutionActionPlan.title).where(
+        func.lower(func.trim(InstitutionActionPlan.related_department)) == dept_norm
+    )
+    if institution_id is not None:
+        action_stmt = action_stmt.where(InstitutionActionPlan.institution_id == institution_id)
+    recommended_actions = list((await session.scalars(action_stmt)).all())
+
+    gaps = await _compute_skill_gaps_for_students(session, matching_students, inst)
+    tech_gaps = [
+        {
+            "skill": g["skill"],
+            "industry_demand": g["industry_demand_index"],
+            "student_supply": g["student_supply_index"],
+            "gap_severity": g["gap_severity"],
+            "affected_students": g["affected_students"],
+        }
+        for g in gaps[:5]
+    ]
     curriculum_radar = [
-        {"skill": "Core Discipline Fundamentals", "curriculum_coverage": 95, "industry_demand": 90},
-        {"skill": "Modern Cloud & Tools", "curriculum_coverage": 45, "industry_demand": 92},
-        {"skill": "Security & Best Practices", "curriculum_coverage": 38, "industry_demand": 82},
-        {"skill": "Practical Application & Labs", "curriculum_coverage": 65, "industry_demand": 88},
-        {"skill": "Collaborative Team Projects", "curriculum_coverage": 70, "industry_demand": 85},
+        {
+            "skill": g["skill"],
+            "curriculum_coverage": g["student_supply_index"],
+            "industry_demand": g["industry_demand_index"],
+        }
+        for g in gaps[:5]
     ]
 
-    if institution_id is not None:
-        scoped = await get_institution_analytics(session, institution_id)
-        total = scoped.total_students
-        active_apps = min(active_apps, total)
-        top_skills = [
-            {**item, "students": min(cast(int, item["students"]), total)}
-            for item in top_skills
-        ]
-        learning = {
-            **learning,
-            "enrolled_students": min(int(learning["enrolled_students"]), total),
-            "completed_students": min(int(learning["completed_students"]), total),
+    top_verified = [
+        {
+            "skill": sk,
+            "students": len(vals["students"]),
+            "avg_proficiency": round(sum(vals["confs"]) / max(len(vals["confs"]), 1), 2),
         }
+        for sk, vals in sorted(skill_agg.items(), key=lambda kv: (-len(kv[1]["students"]), kv[0]))[:5]
+    ]
 
     return DepartmentDetailAnalytics(
         department=dept_clean,
@@ -458,13 +591,25 @@ async def get_department_detail(
         placement_eligibility_rate=place_elig,
         placement_conversion_rate=place_conv,
         active_applications=active_apps,
-        top_verified_skills=top_skills,
+        top_verified_skills=top_verified,
         top_technical_gaps=tech_gaps,
-        top_soft_skill_gaps=soft_gaps,
+        top_soft_skill_gaps=[],
         curriculum_vs_industry_demand=curriculum_radar,
-        learning_participation=learning,
-        faculty_industry_engagement=faculty_eng,
-        recommended_actions=actions,
+        learning_participation={
+            "enrolled_students": enrolled_students,
+            "completed_students": completed_students,
+            "completion_rate": round(100.0 * completed_students / max(enrolled_students, 1), 1)
+            if enrolled_students
+            else 0.0,
+            "active_programs": active_programs,
+        },
+        faculty_industry_engagement={
+            "active_faculty": len(dept_faculty),
+            "research_grants_count": grant_count,
+            "total_grant_value": round(grant_value, 2),
+            "industry_fdps": fdp_count,
+        },
+        recommended_actions=recommended_actions,
     )
 
 
@@ -477,193 +622,129 @@ async def get_cohort_analytics(
     placement_status: str | None = None,
     institution_id: UUID | None = None,
 ) -> CohortAnalyticsResponse:
-    scoped_cohorts: list[CohortSummaryItem] | None = None
-    if institution_id is not None:
-        institution, student_scope = await _institution_student_scope(
-            session, institution_id
-        )
-        students = list(
-            (await session.scalars(select(Student).where(student_scope))).all()
-        )
-        student_ids = [student.id for student in students]
-        students_with_skills: set[UUID] = set()
-        verified_counts: dict[UUID, int] = {}
-        if student_ids:
-            students_with_skills = set(
-                (
-                    await session.scalars(
-                        select(StudentSkill.student_id)
-                        .where(StudentSkill.student_id.in_(student_ids))
-                        .distinct()
-                    )
-                ).all()
-            )
-            verified_rows = (
-                await session.execute(
-                    select(StudentSkill.student_id, func.count(StudentSkill.id))
-                    .where(
-                        StudentSkill.student_id.in_(student_ids),
-                        StudentSkill.verification_tier == VerificationTier.verified,
-                    )
-                    .group_by(StudentSkill.student_id)
-                )
-            ).all()
-            verified_counts = {
-                student_id: int(count) for student_id, count in verified_rows
-            }
-        grouped: dict[int, list[Student]] = {}
-        for student in students:
-            year = student.graduation_year or datetime.now(UTC).year
-            grouped.setdefault(year, []).append(student)
-        department_name = (
-            institution.departments[0]
-            if institution.departments
-            else "All Departments"
-        )
-        scoped_cohorts = []
-        for year, cohort_students in sorted(grouped.items()):
-            cohort_ids = {student.id for student in cohort_students}
-            total = len(cohort_students)
-            verified_average = round(
-                sum(verified_counts.get(student_id, 0) for student_id in cohort_ids)
-                / max(total, 1),
-                1,
-            )
-            readiness = round(min(100.0, verified_average * 20.0), 1)
-            if readiness >= 80:
-                band = "High Readiness (>=80%)"
-            elif readiness >= 50:
-                band = "Moderate Readiness (50-79%)"
-            else:
-                band = "Low Readiness (<50%)"
-            scoped_cohorts.append(
-                CohortSummaryItem(
-                    cohort_id=f"{institution_id}-{year}",
-                    cohort_name=f"{department_name} ({year})",
-                    department=department_name,
-                    graduation_year=year,
-                    readiness_band=band,
-                    total_students=total,
-                    average_readiness=readiness,
-                    assessment_completion_pct=round(
-                        100
-                        * len(cohort_ids & students_with_skills)
-                        / max(total, 1),
-                        1,
-                    ),
-                    verified_skills_average=verified_average,
-                    internship_participation_pct=0.0,
-                    placement_eligibility_pct=0.0,
-                    placement_conversion_pct=0.0,
-                    active_learning_enrollment=0,
-                    critical_skill_gaps=[],
-                )
-            )
+    del internship_status, placement_status
+    inst, students = await _scoped_students(session, institution_id)
+    if not students:
+        return CohortAnalyticsResponse(total_cohorts=0, total_students_monitored=0, cohorts=[])
 
-    fixture_cohorts = [
-        CohortSummaryItem(
-            cohort_id="cse-2025-final",
-            cohort_name="CSE Final Year (2025)",
-            department="Computer Science & Engineering",
-            graduation_year=2025,
-            readiness_band="High Readiness (>=80%)",
-            total_students=32,
-            average_readiness=88.5,
-            assessment_completion_pct=96.0,
-            verified_skills_average=5.2,
-            internship_participation_pct=94.0,
-            placement_eligibility_pct=96.0,
-            placement_conversion_pct=91.0,
-            active_learning_enrollment=28,
-            critical_skill_gaps=["Cloud / Kubernetes", "Cybersecurity & OAuth"],
-        ),
-        CohortSummaryItem(
-            cohort_id="cse-2026-prefinal",
-            cohort_name="CSE Pre-Final Year (2026)",
-            department="Computer Science & Engineering",
-            graduation_year=2026,
-            readiness_band="Moderate Readiness (50-79%)",
-            total_students=26,
-            average_readiness=74.0,
-            assessment_completion_pct=88.0,
-            verified_skills_average=3.8,
-            internship_participation_pct=65.0,
-            placement_eligibility_pct=85.0,
-            placement_conversion_pct=0.0,
-            active_learning_enrollment=24,
-            critical_skill_gaps=["Docker & CI/CD", "FastAPI & Microservices"],
-        ),
-        CohortSummaryItem(
-            cohort_id="it-2025-final",
-            cohort_name="IT Final Year (2025)",
-            department="Information Technology",
-            graduation_year=2025,
-            readiness_band="High Readiness (>=80%)",
-            total_students=22,
-            average_readiness=84.0,
-            assessment_completion_pct=92.0,
-            verified_skills_average=4.6,
-            internship_participation_pct=88.0,
-            placement_eligibility_pct=92.0,
-            placement_conversion_pct=86.0,
-            active_learning_enrollment=19,
-            critical_skill_gaps=["Cybersecurity & IAM", "DevOps Pipelines"],
-        ),
-        CohortSummaryItem(
-            cohort_id="ece-2025-final",
-            cohort_name="ECE Final Year (2025)",
-            department="Electronics & Communication",
-            graduation_year=2025,
-            readiness_band="Moderate Readiness (50-79%)",
-            total_students=18,
-            average_readiness=76.0,
-            assessment_completion_pct=84.0,
-            verified_skills_average=4.0,
-            internship_participation_pct=82.0,
-            placement_eligibility_pct=86.0,
-            placement_conversion_pct=78.0,
-            active_learning_enrollment=15,
-            critical_skill_gaps=["Embedded Linux", "Edge AI Models"],
-        ),
-        CohortSummaryItem(
-            cohort_id="all-at-risk-2025",
-            cohort_name="Low Readiness Intervention Cohort (<50%)",
-            department="Cross-Departmental",
-            graduation_year=2025,
-            readiness_band="Low Readiness (<50%)",
-            total_students=14,
-            average_readiness=44.0,
-            assessment_completion_pct=52.0,
-            verified_skills_average=1.8,
-            internship_participation_pct=28.0,
-            placement_eligibility_pct=60.0,
-            placement_conversion_pct=14.0,
-            active_learning_enrollment=8,
-            critical_skill_gaps=["Foundational Programming", "Data Structures", "Aptitude & Reasoning"],
-        ),
-        CohortSummaryItem(
-            cohort_id="mech-2025-final",
-            cohort_name="Mechanical Final Year (2025)",
-            department="Mechanical Engineering",
-            graduation_year=2025,
-            readiness_band="Moderate Readiness (50-79%)",
-            total_students=16,
-            average_readiness=70.0,
-            assessment_completion_pct=76.0,
-            verified_skills_average=3.4,
-            internship_participation_pct=74.0,
-            placement_eligibility_pct=80.0,
-            placement_conversion_pct=70.0,
-            active_learning_enrollment=12,
-            critical_skill_gaps=["Robotics & ROS2", "Industrial IoT"],
-        ),
-    ]
+    student_ids = [s.id for s in students]
+    attempted_students = set(
+        (
+            await session.scalars(
+                select(AssessmentAttempt.student_id)
+                .where(AssessmentAttempt.student_id.in_(student_ids))
+                .distinct()
+            )
+        ).all()
+    )
+    verified_rows = (
+        await session.execute(
+            select(StudentSkill.student_id, func.count(StudentSkill.id))
+            .where(
+                StudentSkill.student_id.in_(student_ids),
+                StudentSkill.verification_tier == VerificationTier.verified,
+            )
+            .group_by(StudentSkill.student_id)
+        )
+    ).all()
+    verified_counts = {sid: int(cnt) for sid, cnt in verified_rows}
 
-    filtered = scoped_cohorts if scoped_cohorts is not None else fixture_cohorts
+    intern_students = set(
+        (
+            await session.scalars(
+                select(InternshipEngagement.student_id)
+                .where(
+                    InternshipEngagement.student_id.in_(student_ids),
+                    InternshipEngagement.status.in_(["selected", "active", "completed"]),
+                )
+                .distinct()
+            )
+        ).all()
+    )
+    placed_students = set(
+        (
+            await session.scalars(
+                select(PlacementRegistration.student_id)
+                .where(
+                    PlacementRegistration.student_id.in_(student_ids),
+                    PlacementRegistration.status.in_(["offered", "accepted"]),
+                )
+                .distinct()
+            )
+        ).all()
+    )
+    enrolled_students = set(
+        (
+            await session.scalars(
+                select(CourseEnrollment.student_id)
+                .where(CourseEnrollment.student_id.in_(student_ids))
+                .distinct()
+            )
+        ).all()
+    )
+
+    grouped: dict[tuple[str, int], list[Student]] = defaultdict(list)
+    current_year = datetime.now(UTC).year
+    for student in students:
+        dept = _student_department(student, inst)
+        year = student.graduation_year or current_year
+        grouped[(dept, year)].append(student)
+
+    all_gaps = await _compute_skill_gaps_for_students(session, students, inst)
+    critical_gap_names = [
+        str(g["skill"])
+        for g in all_gaps
+        if g["gap_severity"] in {"Critical", "High"}
+    ][:3]
+
+    cohorts: list[CohortSummaryItem] = []
+    scope_prefix = str(institution_id) if institution_id is not None else "global"
+    for (dept_name, year), cohort_students in sorted(grouped.items(), key=lambda kv: (kv[0][1], kv[0][0])):
+        cohort_ids = {s.id for s in cohort_students}
+        total = len(cohort_ids)
+        verified_avg = round(
+            sum(verified_counts.get(sid, 0) for sid in cohort_ids) / max(total, 1), 1
+        )
+        readiness = round(min(100.0, verified_avg * 20.0), 1)
+        if readiness >= 80:
+            band = "High Readiness (>=80%)"
+        elif readiness >= 50:
+            band = "Moderate Readiness (50-79%)"
+        else:
+            band = "Low Readiness (<50%)"
+
+        eligible_cnt = sum(1 for sid in cohort_ids if verified_counts.get(sid, 0) >= 1)
+        cohorts.append(
+            CohortSummaryItem(
+                cohort_id=f"{scope_prefix}-{_normalize_name(dept_name)}-{year}",
+                cohort_name=f"{dept_name} ({year})",
+                department=dept_name,
+                graduation_year=year,
+                readiness_band=band,
+                total_students=total,
+                average_readiness=readiness,
+                assessment_completion_pct=round(
+                    100.0 * len(cohort_ids & attempted_students) / max(total, 1), 1
+                ),
+                verified_skills_average=verified_avg,
+                internship_participation_pct=round(
+                    100.0 * len(cohort_ids & intern_students) / max(total, 1), 1
+                ),
+                placement_eligibility_pct=round(100.0 * eligible_cnt / max(total, 1), 1),
+                placement_conversion_pct=round(
+                    100.0 * len(cohort_ids & placed_students) / max(total, 1), 1
+                ),
+                active_learning_enrollment=len(cohort_ids & enrolled_students),
+                critical_skill_gaps=critical_gap_names,
+            )
+        )
+
+    filtered = cohorts
     if department and department.lower() != "all":
         d_lower = department.lower()
         filtered = [
-            c for c in filtered
+            c
+            for c in filtered
             if d_lower in c.department.lower()
             or d_lower in c.cohort_name.lower()
             or ("cse" in d_lower and "computer" in c.department.lower())
@@ -674,80 +755,63 @@ async def get_cohort_analytics(
     if graduation_year and graduation_year.lower() != "all":
         filtered = [c for c in filtered if str(c.graduation_year) == str(graduation_year)]
     if readiness_band and readiness_band.lower() != "all":
-        if "high" in readiness_band.lower():
+        rb = readiness_band.lower()
+        if "high" in rb:
             filtered = [c for c in filtered if c.average_readiness >= 80]
-        elif "mod" in readiness_band.lower():
+        elif "mod" in rb:
             filtered = [c for c in filtered if 50 <= c.average_readiness < 80]
-        elif "low" in readiness_band.lower():
+        elif "low" in rb:
             filtered = [c for c in filtered if c.average_readiness < 50]
 
-    total_monitored = sum(c.total_students for c in filtered)
     return CohortAnalyticsResponse(
         total_cohorts=len(filtered),
-        total_students_monitored=total_monitored,
+        total_students_monitored=sum(c.total_students for c in filtered),
         cohorts=filtered,
     )
 
 
-async def get_intervention_recommendations(session: AsyncSession) -> list[InterventionRecommendation]:
-    return [
-        InterventionRecommendation(
-            skill="Cloud / Kubernetes",
-            skill_cluster="DevOps & Cloud Native",
-            industry_demand_index=92.0,
-            student_supply_index=48.0,
-            gap_severity="High",
-            affected_student_count=47,
-            affected_departments=["Computer Science & Engineering", "Information Technology"],
-            recommended_courses=[
-                {"title": "Docker Foundations & Microservices", "provider": "Skill Passport Academy", "duration_weeks": 4, "format": "Online Lab"},
-                {"title": "Kubernetes Administration & Helm", "provider": "Cloud Native Org", "duration_weeks": 6, "format": "Hands-on Project"},
-            ],
-            recommended_workshops=[
-                {"title": "Weekend Cloud Immersion Hackathon", "duration_hours": 16, "mentor_company": "CloudNative Systems"},
-            ],
-            recommended_mentorship=[
-                {"mentor_name": "Vikram Sethi", "role": "Principal Cloud Architect", "company": "Hyperscale Cloud Labs"},
-            ],
-        ),
-        InterventionRecommendation(
-            skill="Cybersecurity & OAuth",
-            skill_cluster="Security & IAM",
-            industry_demand_index=78.0,
-            student_supply_index=35.0,
-            gap_severity="Critical",
-            affected_student_count=56,
-            affected_departments=["Computer Science & Engineering", "Information Technology"],
-            recommended_courses=[
-                {"title": "OAuth 2.0 & JWT Security Mastery", "provider": "SecureLayer", "duration_weeks": 3, "format": "Interactive Lab"},
-                {"title": "Secure API Development & OWASP Top 10", "provider": "CyberSec Institute", "duration_weeks": 4, "format": "Code Audit"},
-            ],
-            recommended_workshops=[
-                {"title": "Live API Penetration Testing & Defense", "duration_hours": 12, "mentor_company": "SecureLayer"},
-            ],
-            recommended_mentorship=[
-                {"mentor_name": "Anita Roy", "role": "Head of Information Security", "company": "DefendX Technologies"},
-            ],
-        ),
-        InterventionRecommendation(
-            skill="PyTorch / GenAI",
-            skill_cluster="Machine Learning & Applied AI",
-            industry_demand_index=89.0,
-            student_supply_index=62.0,
-            gap_severity="Medium",
-            affected_student_count=32,
-            affected_departments=["Computer Science & Engineering", "Electronics & Communication"],
-            recommended_courses=[
-                {"title": "Production LLM App Architecture", "provider": "AI Frontier Labs", "duration_weeks": 5, "format": "Jupyter + API"},
-            ],
-            recommended_workshops=[
-                {"title": "RAG & Vector Embeddings Bootcamp", "duration_hours": 8, "mentor_company": "TensorWorks"},
-            ],
-            recommended_mentorship=[
-                {"mentor_name": "Dr. Rohit Menon", "role": "Lead AI Researcher", "company": "Cognitive AI Labs"},
-            ],
-        ),
-    ]
+async def get_intervention_recommendations(
+    session: AsyncSession,
+    institution_id: UUID | None = None,
+) -> list[InterventionRecommendation]:
+    inst, students = await _scoped_students(session, institution_id)
+    gaps = await _compute_skill_gaps_for_students(session, students, inst)
+    if not gaps:
+        return []
+
+    courses = list(
+        (await session.scalars(select(LearningCourse).where(LearningCourse.is_published.is_(True)))).all()
+    )
+    recs: list[InterventionRecommendation] = []
+    for g in gaps:
+        if float(g["gap_size"]) <= 0.0:
+            continue
+        sk_lower = str(g["skill"]).casefold()
+        matched_courses = [
+            {
+                "title": c.title,
+                "provider": c.provider,
+                "duration_weeks": max(1, round(c.duration_hours / 10)),
+                "format": c.delivery_mode,
+            }
+            for c in courses
+            if any(sk_lower == str(cs).casefold() for cs in (c.skills or []))
+        ][:3]
+        recs.append(
+            InterventionRecommendation(
+                skill=str(g["skill"]),
+                skill_cluster=str(g["category"]),
+                industry_demand_index=float(g["industry_demand_index"]),
+                student_supply_index=float(g["student_supply_index"]),
+                gap_severity=str(g["gap_severity"]),
+                affected_student_count=int(g["affected_students"]),
+                affected_departments=list(g["affected_departments"]),
+                recommended_courses=matched_courses,
+                recommended_workshops=[],
+                recommended_mentorship=[],
+            )
+        )
+    return recs
 
 
 async def list_intervention_plans(
@@ -755,46 +819,9 @@ async def list_intervention_plans(
     institution_id: UUID | None = None,
 ) -> list[InterventionPlanResponse]:
     stmt = select(InstitutionInterventionPlan).order_by(InstitutionInterventionPlan.created_at.desc())
-    if institution_id:
+    if institution_id is not None:
         stmt = stmt.where(InstitutionInterventionPlan.institution_id == institution_id)
     plans = (await session.scalars(stmt)).all()
-
-    if not plans:
-        # Seed default realistic plans for immediate demo actionability
-        default_plans = [
-            InstitutionInterventionPlan(
-                institution_id=institution_id,
-                title="Spring Cloud Native & Kubernetes Bootcamp",
-                skill_cluster="DevOps & Cloud Native",
-                department="Computer Science & Engineering",
-                target_students_count=45,
-                baseline_supply_index=48.0,
-                target_supply_index=85.0,
-                selected_learning_programs=["Docker Foundations", "Kubernetes Administration"],
-                selected_workshops=["Weekend Cloud Immersion Hackathon"],
-                selected_mentorship=["Vikram Sethi (Hyperscale Cloud Labs)"],
-                status="in_progress",
-                notes="Initiated with AWS / GCP student cloud credit vouchers.",
-            ),
-            InstitutionInterventionPlan(
-                institution_id=institution_id,
-                title="Institutional API Security & OAuth 2.0 Lab Series",
-                skill_cluster="Security & IAM",
-                department="All",
-                target_students_count=56,
-                baseline_supply_index=35.0,
-                target_supply_index=80.0,
-                selected_learning_programs=["OAuth 2.0 & JWT Security Mastery", "Secure API Development"],
-                selected_workshops=["Live API Penetration Testing & Defense"],
-                selected_mentorship=["Anita Roy (DefendX Technologies)"],
-                status="planned",
-                notes="Targeting completion before autumn campus placement drive.",
-            ),
-        ]
-        for p in default_plans:
-            session.add(p)
-        await session.commit()
-        plans = (await session.scalars(stmt)).all()
 
     return [
         InterventionPlanResponse(
@@ -873,9 +900,7 @@ async def update_intervention_plan(
     institution_id: UUID | None = None,
 ) -> InterventionPlanResponse | None:
     plan = await session.get(InstitutionInterventionPlan, plan_id)
-    if not plan or (
-        institution_id is not None and plan.institution_id != institution_id
-    ):
+    if not plan or (institution_id is not None and plan.institution_id != institution_id):
         return None
 
     if payload.title is not None:
@@ -929,9 +954,7 @@ async def delete_intervention_plan(
     institution_id: UUID | None = None,
 ) -> bool:
     plan = await session.get(InstitutionInterventionPlan, plan_id)
-    if not plan or (
-        institution_id is not None and plan.institution_id != institution_id
-    ):
+    if not plan or (institution_id is not None and plan.institution_id != institution_id):
         return False
     await session.delete(plan)
     await session.commit()
@@ -942,42 +965,143 @@ async def get_internship_monitoring(
     session: AsyncSession,
     institution_id: UUID | None = None,
 ) -> InternshipMonitoringOverview:
+    inst, students = await _scoped_students(session, institution_id)
+    student_ids = [s.id for s in students]
+    if not student_ids:
+        return InternshipMonitoringOverview(
+            eligible_students=0,
+            applicants=0,
+            selected_students=0,
+            active_internships=0,
+            completed_internships=0,
+            completion_rate=0.0,
+            mentor_feedback_completion_rate=0.0,
+            ppo_conversions=0,
+            ppo_conversion_rate=0.0,
+            by_department=[],
+            by_graduation_year=[],
+            by_opportunity_type=[],
+            by_industry=[],
+            by_skill_cluster=[],
+        )
+
+    verified_students = set(
+        (
+            await session.scalars(
+                select(StudentSkill.student_id)
+                .where(
+                    StudentSkill.student_id.in_(student_ids),
+                    StudentSkill.verification_tier == VerificationTier.verified,
+                )
+                .distinct()
+            )
+        ).all()
+    )
+    rows = (
+        await session.execute(
+            select(InternshipEngagement, Internship, Recruiter)
+            .join(Internship, Internship.id == InternshipEngagement.internship_id)
+            .join(Recruiter, Recruiter.id == Internship.recruiter_id)
+            .where(InternshipEngagement.student_id.in_(student_ids))
+        )
+    ).all()
+
+    student_map = {s.id: s for s in students}
+    applicants_set = {e.student_id for e, _, _ in rows}
+    selected_set = {e.student_id for e, _, _ in rows if e.status in {"selected", "active", "completed"}}
+    active_list = [e for e, _, _ in rows if e.status == "active"]
+    completed_list = [e for e, _, _ in rows if e.status == "completed"]
+    feedback_done = [e for e, _, _ in rows if e.mentor_feedback is not None]
+    total_started = len(active_list) + len(completed_list)
+    completion_rate = round(100.0 * len(completed_list) / max(total_started, 1), 1) if total_started else 0.0
+    feedback_rate = round(100.0 * len(feedback_done) / max(len(rows), 1), 1) if rows else 0.0
+
+    # Department breakdown
+    dept_buckets: dict[str, dict[str, Any]] = {}
+    for student in students:
+        dept = _student_department(student, inst)
+        b = dept_buckets.setdefault(dept, {"eligible": 0, "active": 0, "completed": 0})
+        if student.id in verified_students:
+            b["eligible"] += 1
+    for e, _, _ in rows:
+        st = student_map.get(e.student_id)
+        if st:
+            dept = _student_department(st, inst)
+            b = dept_buckets.setdefault(dept, {"eligible": 0, "active": 0, "completed": 0})
+            if e.status == "active":
+                b["active"] += 1
+            elif e.status == "completed":
+                b["completed"] += 1
+
+    by_department = [
+        {
+            "department": dept,
+            "eligible": vals["eligible"],
+            "active": vals["active"],
+            "completed": vals["completed"],
+            "rate": round(100.0 * (vals["active"] + vals["completed"]) / max(vals["eligible"], 1), 1)
+            if vals["eligible"]
+            else 0.0,
+        }
+        for dept, vals in sorted(dept_buckets.items())
+    ]
+
+    # Graduation year breakdown
+    year_buckets: dict[int, dict[str, Any]] = {}
+    cur_year = datetime.now(UTC).year
+    for student in students:
+        yr = student.graduation_year or cur_year
+        yb = year_buckets.setdefault(yr, {"eligible": 0, "active": 0, "completed": 0})
+        if student.id in verified_students:
+            yb["eligible"] += 1
+    for e, _, _ in rows:
+        st = student_map.get(e.student_id)
+        if st:
+            yr = st.graduation_year or cur_year
+            yb = year_buckets.setdefault(yr, {"eligible": 0, "active": 0, "completed": 0})
+            if e.status == "active":
+                yb["active"] += 1
+            elif e.status == "completed":
+                yb["completed"] += 1
+
+    by_year = [
+        {
+            "year": str(yr),
+            "eligible": vals["eligible"],
+            "active": vals["active"],
+            "completed": vals["completed"],
+            "rate": round(100.0 * (vals["active"] + vals["completed"]) / max(vals["eligible"], 1), 1)
+            if vals["eligible"]
+            else 0.0,
+        }
+        for yr, vals in sorted(year_buckets.items())
+    ]
+
+    # Industry / company breakdown from real internship engagements
+    company_selected: dict[str, int] = defaultdict(int)
+    for e, _, rec in rows:
+        if e.status in {"selected", "active", "completed"}:
+            company_selected[rec.company_name] += 1
+    by_industry = [
+        {"industry": comp, "selected": cnt, "companies": [comp]}
+        for comp, cnt in sorted(company_selected.items(), key=lambda kv: (-kv[1], kv[0]))
+    ]
+
     return InternshipMonitoringOverview(
-        eligible_students=250,
-        applicants=220,
-        selected_students=200,
-        active_internships=80,
-        completed_internships=120,
-        completion_rate=88.5,
-        mentor_feedback_completion_rate=91.2,
-        ppo_conversions=45,
-        ppo_conversion_rate=56.2,
-        by_department=[
-            {"department": "Computer Science", "eligible": 1200, "active": 32, "completed": 52, "rate": 78.0},
-            {"department": "Information Technology", "eligible": 900, "active": 22, "completed": 36, "rate": 72.0},
-            {"department": "Electronics", "eligible": 1400, "active": 16, "completed": 20, "rate": 65.0},
-            {"department": "Mechanical", "eligible": 1500, "active": 10, "completed": 12, "rate": 58.0},
-        ],
-        by_graduation_year=[
-            {"year": "2025 (Final Year)", "eligible": 140, "active": 48, "completed": 76, "rate": 88.5},
-            {"year": "2026 (Pre-Final)", "eligible": 110, "active": 32, "completed": 44, "rate": 69.0},
-        ],
-        by_opportunity_type=[
-            {"type": "Corporate Summer Internship", "count": 140, "avg_stipend": 35000},
-            {"type": "Semester Industrial Apprenticeship", "count": 75, "avg_stipend": 28000},
-            {"type": "Research Laboratory Internship", "count": 35, "avg_stipend": 22000},
-        ],
-        by_industry=[
-            {"industry": "Artificial Intelligence & Software", "selected": 95, "companies": ["TechNova AI Solutions", "Vision Analytics Labs"]},
-            {"industry": "Cloud & Infrastructure", "selected": 65, "companies": ["CloudSphere Technologies", "HyperScale"]},
-            {"industry": "FinTech & Payments", "selected": 40, "companies": ["Razorpay Tech Labs", "Apex Capital"]},
-        ],
-        by_skill_cluster=[
-            {"cluster": "AI & Machine Learning", "demand_share": 38.0},
-            {"cluster": "Cloud & DevOps", "demand_share": 28.0},
-            {"cluster": "Full Stack & Web", "demand_share": 20.0},
-            {"cluster": "Cybersecurity & Embedded", "demand_share": 14.0},
-        ],
+        eligible_students=len(verified_students),
+        applicants=len(applicants_set),
+        selected_students=len(selected_set),
+        active_internships=len(active_list),
+        completed_internships=len(completed_list),
+        completion_rate=completion_rate,
+        mentor_feedback_completion_rate=feedback_rate,
+        ppo_conversions=0,
+        ppo_conversion_rate=0.0,
+        by_department=by_department,
+        by_graduation_year=by_year,
+        by_opportunity_type=[],
+        by_industry=by_industry,
+        by_skill_cluster=[],
     )
 
 
@@ -985,48 +1109,151 @@ async def get_placement_monitoring(
     session: AsyncSession,
     institution_id: UUID | None = None,
 ) -> PlacementMonitoringOverview:
+    inst, students = await _scoped_students(session, institution_id)
+    student_ids = [s.id for s in students]
+    if not student_ids:
+        return PlacementMonitoringOverview(
+            eligible_students=0,
+            applications=0,
+            shortlisted=0,
+            interviews_scheduled=0,
+            offers_extended=0,
+            placements_secured=0,
+            conversion_rate=0.0,
+            average_readiness=0.0,
+            average_compatibility=0.0,
+            top_placement_skill_gaps=[],
+            top_recruiting_skill_demand=[],
+            by_department=[],
+            by_role=[],
+            by_company=[],
+            by_graduation_year=[],
+        )
+
+    verified_counts_rows = (
+        await session.execute(
+            select(StudentSkill.student_id, func.count(StudentSkill.id))
+            .where(
+                StudentSkill.student_id.in_(student_ids),
+                StudentSkill.verification_tier == VerificationTier.verified,
+            )
+            .group_by(StudentSkill.student_id)
+        )
+    ).all()
+    verified_counts = {sid: int(cnt) for sid, cnt in verified_counts_rows}
+    eligible_set = {sid for sid in student_ids if verified_counts.get(sid, 0) >= 1}
+    avg_readiness = round(
+        sum(min(100.0, verified_counts.get(sid, 0) * 20.0) for sid in student_ids) / max(len(student_ids), 1),
+        1,
+    )
+
+    reg_rows = (
+        await session.execute(
+            select(PlacementRegistration, PlacementDrive)
+            .join(PlacementDrive, PlacementDrive.id == PlacementRegistration.placement_drive_id)
+            .where(PlacementRegistration.student_id.in_(student_ids))
+        )
+    ).all()
+
+    shortlisted = sum(
+        1 for reg, _ in reg_rows if reg.status in {"shortlisted", "interview_scheduled", "interviewed", "offered", "accepted"}
+    )
+    interviews = sum(1 for reg, _ in reg_rows if reg.status in {"interview_scheduled", "interviewed"})
+    offers = sum(1 for reg, _ in reg_rows if reg.status in {"offered", "accepted"})
+    compat_scores = [float(reg.match_score) for reg, _ in reg_rows if reg.match_score is not None]
+    avg_compat = round(sum(compat_scores) / max(len(compat_scores), 1), 2) if compat_scores else 0.0
+    conversion = round(100.0 * offers / max(len(reg_rows), 1), 1) if reg_rows else 0.0
+
+    student_map = {s.id: s for s in students}
+    dept_stats: dict[str, dict[str, Any]] = {}
+    for student in students:
+        dept = _student_department(student, inst)
+        entry = dept_stats.setdefault(dept, {"eligible": 0, "offers": 0, "ctcs": []})
+        if student.id in eligible_set:
+            entry["eligible"] += 1
+    for reg, drive in reg_rows:
+        st = student_map.get(reg.student_id)
+        if st and reg.status in {"offered", "accepted"}:
+            dept = _student_department(st, inst)
+            entry = dept_stats.setdefault(dept, {"eligible": 0, "offers": 0, "ctcs": []})
+            entry["offers"] += 1
+            entry["ctcs"].append(float(drive.ctc_lpa))
+
+    by_department = [
+        {
+            "department": dept,
+            "eligible": vals["eligible"],
+            "offers": vals["offers"],
+            "placed_pct": round(100.0 * vals["offers"] / max(vals["eligible"], 1), 1)
+            if vals["eligible"]
+            else 0.0,
+            "avg_ctc": f"{round(sum(vals['ctcs']) / len(vals['ctcs']), 1)} LPA" if vals["ctcs"] else "N/A",
+        }
+        for dept, vals in sorted(dept_stats.items())
+    ]
+
+    role_stats: dict[str, dict[str, Any]] = {}
+    company_stats: dict[str, dict[str, Any]] = {}
+    year_stats: dict[int, int] = defaultdict(int)
+    demand_counts: dict[str, int] = defaultdict(int)
+    for reg, drive in reg_rows:
+        for req_sk in drive.required_skills or []:
+            demand_counts[str(req_sk)] += 1
+        if reg.status in {"offered", "accepted"}:
+            r_entry = role_stats.setdefault(drive.role_type, {"count": 0, "max_ctc": 0.0})
+            r_entry["count"] += 1
+            r_entry["max_ctc"] = max(r_entry["max_ctc"], float(drive.ctc_lpa))
+
+            c_entry = company_stats.setdefault(drive.company_name, {"drives": set(), "offers": 0, "max_ctc": 0.0})
+            c_entry["drives"].add(drive.id)
+            c_entry["offers"] += 1
+            c_entry["max_ctc"] = max(c_entry["max_ctc"], float(drive.ctc_lpa))
+
+            st = student_map.get(reg.student_id)
+            if st:
+                year_stats[st.graduation_year or drive.passing_year] += 1
+
+    gaps = await _compute_skill_gaps_for_students(session, students, inst)
+
     return PlacementMonitoringOverview(
-        eligible_students=850,
-        applications=1200,
-        shortlisted=600,
-        interviews_scheduled=400,
-        offers_extended=260,
-        placements_secured=260,
-        conversion_rate=76.5,
-        average_readiness=78.0,
-        average_compatibility=0.86,
+        eligible_students=len(eligible_set),
+        applications=len(reg_rows),
+        shortlisted=shortlisted,
+        interviews_scheduled=interviews,
+        offers_extended=offers,
+        placements_secured=offers,
+        conversion_rate=conversion,
+        average_readiness=avg_readiness,
+        average_compatibility=avg_compat,
         top_placement_skill_gaps=[
-            {"skill": "Cloud Computing & Kubernetes", "frequency_flagged": 142},
-            {"skill": "DevOps & CI/CD Pipelines", "frequency_flagged": 118},
-            {"skill": "Generative AI & LLM Systems", "frequency_flagged": 98},
-            {"skill": "Cybersecurity & OAuth2", "frequency_flagged": 85},
+            {"skill": g["skill"], "frequency_flagged": g["affected_students"]} for g in gaps[:5]
         ],
         top_recruiting_skill_demand=[
-            {"skill": "Python / ML Engineering", "openings_count": 120},
-            {"skill": "Cloud / Docker / Kubernetes", "openings_count": 95},
-            {"skill": "React / TypeScript / Node.js", "openings_count": 88},
-            {"skill": "PostgreSQL / Redis / Vector DBs", "openings_count": 74},
+            {"skill": sk, "openings_count": cnt}
+            for sk, cnt in sorted(demand_counts.items(), key=lambda kv: (-kv[1], kv[0]))[:5]
         ],
-        by_department=[
-            {"department": "Computer Science", "eligible": 350, "offers": 120, "placed_pct": 85.0, "avg_ctc": "15.4 LPA"},
-            {"department": "Information Technology", "eligible": 220, "offers": 68, "placed_pct": 79.0, "avg_ctc": "12.8 LPA"},
-            {"department": "Electronics", "eligible": 160, "offers": 44, "placed_pct": 72.0, "avg_ctc": "10.5 LPA"},
-            {"department": "Mechanical", "eligible": 120, "offers": 28, "placed_pct": 66.0, "avg_ctc": "8.8 LPA"},
-        ],
+        by_department=by_department,
         by_role=[
-            {"role": "AI / ML Engineer", "count": 85, "max_ctc": "28 LPA"},
-            {"role": "Full Stack Developer", "count": 75, "max_ctc": "20 LPA"},
-            {"role": "Cloud DevOps Engineer", "count": 55, "max_ctc": "22 LPA"},
-            {"role": "Data Systems Engineer", "count": 45, "max_ctc": "18 LPA"},
+            {"role": r, "count": vals["count"], "max_ctc": f"{vals['max_ctc']} LPA"}
+            for r, vals in sorted(role_stats.items(), key=lambda kv: (-kv[1]["count"], kv[0]))
         ],
         by_company=[
-            {"company": "TechNova AI Solutions", "drives": 3, "offers": 95, "highest_ctc": "28 LPA"},
-            {"company": "CloudSphere Technologies", "drives": 2, "offers": 65, "highest_ctc": "22 LPA"},
-            {"company": "Vision Analytics Labs", "drives": 2, "offers": 50, "highest_ctc": "24 LPA"},
-            {"company": "Razorpay Tech Labs", "drives": 1, "offers": 30, "highest_ctc": "20 LPA"},
+            {
+                "company": comp,
+                "drives": len(vals["drives"]),
+                "offers": vals["offers"],
+                "highest_ctc": f"{vals['max_ctc']} LPA",
+            }
+            for comp, vals in sorted(company_stats.items(), key=lambda kv: (-kv[1]["offers"], kv[0]))
         ],
         by_graduation_year=[
-            {"year": 2025, "placed_count": 260, "target_count": 340, "completion_pct": 76.5},
+            {
+                "year": yr,
+                "placed_count": cnt,
+                "target_count": len(eligible_set),
+                "completion_pct": round(100.0 * cnt / max(len(eligible_set), 1), 1) if eligible_set else 0.0,
+            }
+            for yr, cnt in sorted(year_stats.items())
         ],
     )
 
@@ -1035,38 +1262,107 @@ async def get_faculty_engagement_analytics(
     session: AsyncSession,
     institution_id: UUID | None = None,
 ) -> FacultyEngagementOverview:
+    _, faculty_list = await _scoped_faculty(session, institution_id)
+    if not faculty_list:
+        return FacultyEngagementOverview(
+            total_participating_faculty=0,
+            active_faculty_internships=0,
+            active_industrial_training=0,
+            active_fdps=0,
+            research_collaborations=0,
+            consultancy_projects=0,
+            workshops_guest_lectures=0,
+            total_research_grant_value=0.0,
+            active_industry_partners_count=0,
+            by_department=[],
+            by_opportunity_type=[],
+            by_industry_partner=[],
+            by_status=[],
+        )
+
+    faculty_ids = [f.id for f in faculty_list]
+    faculty_map = {f.id: f for f in faculty_list}
+
+    apps = (
+        await session.execute(
+            select(FacultyApplication, FacultyOpportunity)
+            .join(FacultyOpportunity, FacultyOpportunity.id == FacultyApplication.opportunity_id)
+            .where(FacultyApplication.faculty_id.in_(faculty_ids))
+        )
+    ).all()
+    workspaces = list(
+        (
+            await session.scalars(
+                select(CollaborationWorkspace).where(CollaborationWorkspace.faculty_lead_id.in_(faculty_ids))
+            )
+        ).all()
+    )
+    event_regs = list(
+        (
+            await session.scalars(
+                select(FacultyEventRegistration).where(FacultyEventRegistration.faculty_id.in_(faculty_ids))
+            )
+        ).all()
+    )
+
+    active_internships = sum(
+        1 for fa, opp in apps if opp.opportunity_type == "faculty_internship" and fa.status in {"accepted", "active"}
+    )
+    active_training = sum(
+        1 for fa, opp in apps if opp.opportunity_type == "industrial_training" and fa.status in {"accepted", "active"}
+    )
+    active_fdps = sum(1 for fa, opp in apps if opp.opportunity_type == "fdp" and fa.status in {"accepted", "active"})
+    research_count = sum(1 for w in workspaces if w.collaboration_type == "research_collaboration")
+    consultancy_count = sum(1 for w in workspaces if w.collaboration_type == "consultancy")
+    workshops_count = len(event_regs)
+    grant_total = round(
+        sum(float(fa.budget_requested or 0.0) for fa, _ in apps if fa.status in {"accepted", "active", "completed"}),
+        2,
+    )
+    partners_set = {opp.organization_name for _, opp in apps} | {w.organization_name for w in workspaces}
+
+    dept_buckets: dict[str, dict[str, Any]] = {}
+    for fac in faculty_list:
+        dept_buckets.setdefault(fac.department, {"faculty_count": 0, "grants_value": 0.0, "fdps": 0})
+        dept_buckets[fac.department]["faculty_count"] += 1
+    for fa, opp in apps:
+        fac_entry: Academician | None = faculty_map.get(fa.faculty_id)
+        if fac_entry is not None:
+            if fa.budget_requested and fa.status in {"accepted", "active", "completed"}:
+                dept_buckets[fac_entry.department]["grants_value"] += float(fa.budget_requested)
+            if opp.opportunity_type == "fdp" and fa.status in {"accepted", "active"}:
+                dept_buckets[fac_entry.department]["fdps"] += 1
+
+    opp_counts: dict[str, int] = defaultdict(int)
+    partner_engagements: dict[str, dict[str, Any]] = {}
+    status_counts: dict[str, int] = defaultdict(int)
+    for fa, opp in apps:
+        opp_counts[opp.opportunity_type] += 1
+        status_counts[fa.status] += 1
+        pe = partner_engagements.setdefault(opp.organization_name, {"engagements": 0, "focus": opp.domain})
+        pe["engagements"] += 1
+
     return FacultyEngagementOverview(
-        total_participating_faculty=120,
-        active_faculty_internships=22,
-        active_industrial_training=35,
-        active_fdps=24,
-        research_collaborations=18,
-        consultancy_projects=12,
-        workshops_guest_lectures=28,
-        total_research_grant_value=18500000.0,
-        active_industry_partners_count=24,
+        total_participating_faculty=len(faculty_list),
+        active_faculty_internships=active_internships,
+        active_industrial_training=active_training,
+        active_fdps=active_fdps,
+        research_collaborations=research_count,
+        consultancy_projects=consultancy_count,
+        workshops_guest_lectures=workshops_count,
+        total_research_grant_value=grant_total,
+        active_industry_partners_count=len(partners_set),
         by_department=[
-            {"department": "Computer Science", "faculty_count": 48, "grants_value": 9500000.0, "fdps": 10},
-            {"department": "Information Technology", "faculty_count": 32, "grants_value": 4200000.0, "fdps": 6},
-            {"department": "Electronics", "faculty_count": 24, "grants_value": 3000000.0, "fdps": 5},
-            {"department": "Mechanical", "faculty_count": 16, "grants_value": 1800000.0, "fdps": 3},
+            {"department": dept, **vals} for dept, vals in sorted(dept_buckets.items())
         ],
         by_opportunity_type=[
-            {"type": "Faculty Development Program (FDP)", "count": 24, "partner_funded": 20},
-            {"type": "Industrial Immersion / Sabbatical", "count": 18, "partner_funded": 18},
-            {"type": "Sponsored Research Grant", "count": 18, "partner_funded": 18},
-            {"type": "Industry Consultancy Request", "count": 12, "partner_funded": 12},
+            {"type": t, "count": c, "partner_funded": c} for t, c in sorted(opp_counts.items())
         ],
         by_industry_partner=[
-            {"partner": "TechNova AI Solutions", "engagements": 12, "focus": "Production AI Systems & MLOps"},
-            {"partner": "CloudSphere Technologies", "engagements": 8, "focus": "Cloud Architecture & DevOps"},
-            {"partner": "Vision Analytics Labs", "engagements": 6, "focus": "Explainable Vector Architectures"},
+            {"partner": p, "engagements": v["engagements"], "focus": v["focus"]}
+            for p, v in sorted(partner_engagements.items(), key=lambda kv: (-kv[1]["engagements"], kv[0]))
         ],
-        by_status=[
-            {"status": "Active / In Progress", "count": 35},
-            {"status": "Completed / Published", "count": 28},
-            {"status": "Under Review", "count": 12},
-        ],
+        by_status=[{"status": s, "count": c} for s, c in sorted(status_counts.items())],
     )
 
 
@@ -1074,125 +1370,181 @@ async def get_curriculum_recommendations(
     session: AsyncSession,
     institution_id: UUID | None = None,
 ) -> list[CurriculumRecommendationItem]:
-    return [
-        CurriculumRecommendationItem(
-            id="cur-cloud-k8s",
-            skill_area="Cloud Computing & DevOps",
-            industry_demand_index=94.0,
-            student_supply_index=48.0,
-            gap_size=46.0,
-            gap_severity="High",
-            departments_affected=["Computer Science", "Information Technology"],
-            recommended_modules=[
-                "Container Foundations with OCI & Docker",
-                "Kubernetes Ingress, Services, and State Management",
-                "Infrastructure as Code using Terraform",
-            ],
-            suggested_labs=[
-                "Deploying a Multi-Tier Web App on Minikube with CI Pipeline",
-                "Configuring Cloud Load Balancer with TLS Certificate Termination",
-            ],
-            bootcamp_tracks=[
-                "4-Week Cloud Native Architect Certification Prep",
-            ],
-            linked_intervention_id="cloud-bootcamp-2025",
-        ),
-        CurriculumRecommendationItem(
-            id="cur-security-oauth",
-            skill_area="Cybersecurity & Zero-Trust Authentication",
-            industry_demand_index=86.0,
-            student_supply_index=40.0,
-            gap_size=46.0,
-            gap_severity="Critical",
-            departments_affected=["Computer Science", "Information Technology"],
-            recommended_modules=[
-                "OAuth 2.0 Authorization Code Flow with PKCE",
-                "JWT Signature Verification and Cryptographic Token Storage",
-                "OWASP API Security Top 10 Vulnerabilities Mitigation",
-            ],
-            suggested_labs=[
-                "Building a Role-Based Access Gateway with FastAPI and Redis Rate Limiter",
-                "Intercepting and Patching Broken Object Level Authorization (BOLA)",
-            ],
-            bootcamp_tracks=[
-                "Zero Trust & API Defense Weekend Bootcamp",
-            ],
-            linked_intervention_id="sec-iam-2025",
-        ),
-        CurriculumRecommendationItem(
-            id="cur-genai-llm",
-            skill_area="Generative AI & Retrieval Augmented Generation (RAG)",
-            industry_demand_index=92.0,
-            student_supply_index=52.0,
-            gap_size=40.0,
-            gap_severity="Critical",
-            departments_affected=["Computer Science", "Electronics"],
-            recommended_modules=[
-                "Vector Embeddings & Semantic Search with pgvector",
-                "Context Window Management and Grounded Prompt Engineering",
-                "Deterministic Verification of LLM Extraction Payloads",
-            ],
-            suggested_labs=[
-                "Building an Evidence-Grounded Extraction Pipeline with Schema Validation",
-            ],
-            bootcamp_tracks=[
-                "Full Stack AI Engineer Track",
-            ],
-            linked_intervention_id=None,
-        ),
-    ]
+    inst, students = await _scoped_students(session, institution_id)
+    gaps = await _compute_skill_gaps_for_students(session, students, inst)
+    if not gaps:
+        return []
+
+    plans_stmt = select(InstitutionInterventionPlan)
+    if institution_id is not None:
+        plans_stmt = plans_stmt.where(InstitutionInterventionPlan.institution_id == institution_id)
+    plans = list((await session.scalars(plans_stmt)).all())
+    courses = list(
+        (await session.scalars(select(LearningCourse).where(LearningCourse.is_published.is_(True)))).all()
+    )
+
+    items: list[CurriculumRecommendationItem] = []
+    for g in gaps:
+        if float(g["gap_size"]) <= 0.0:
+            continue
+        sk_lower = str(g["skill"]).casefold()
+        linked_plan = next(
+            (p for p in plans if sk_lower in p.skill_cluster.casefold()),
+            None,
+        )
+        matching_modules = [
+            c.title for c in courses if any(sk_lower == str(s).casefold() for s in (c.skills or []))
+        ][:3]
+        items.append(
+            CurriculumRecommendationItem(
+                id=f"cur-{_normalize_name(str(g['skill'])).replace(' ', '-')}",
+                skill_area=str(g["skill"]),
+                industry_demand_index=float(g["industry_demand_index"]),
+                student_supply_index=float(g["student_supply_index"]),
+                gap_size=float(g["gap_size"]),
+                gap_severity=str(g["gap_severity"]),
+                departments_affected=list(g["affected_departments"]),
+                recommended_modules=matching_modules,
+                suggested_labs=[],
+                bootcamp_tracks=[],
+                linked_intervention_id=str(linked_plan.id) if linked_plan else None,
+            )
+        )
+    return items
 
 
 async def get_industry_partnerships(
     session: AsyncSession,
     institution_id: UUID | None = None,
 ) -> IndustryPartnershipOverview:
+    _, students = await _scoped_students(session, institution_id)
+    _, faculty = await _scoped_faculty(session, institution_id)
+    student_ids = [s.id for s in students]
+    faculty_ids = [f.id for f in faculty]
+
+    partners_map: dict[str, dict[str, Any]] = {}
+
+    if student_ids:
+        intern_rows = (
+            await session.execute(
+                select(InternshipEngagement, Internship, Recruiter)
+                .join(Internship, Internship.id == InternshipEngagement.internship_id)
+                .join(Recruiter, Recruiter.id == Internship.recruiter_id)
+                .where(InternshipEngagement.student_id.in_(student_ids))
+            )
+        ).all()
+        for e, intern, rec in intern_rows:
+            p = partners_map.setdefault(
+                rec.company_name,
+                {
+                    "domain": "Internship & Talent Partner",
+                    "types": set(),
+                    "internships": set(),
+                    "selected": 0,
+                    "placements": 0,
+                    "faculty_eng": 0,
+                    "research": 0,
+                },
+            )
+            p["types"].add("internship")
+            p["internships"].add(intern.id)
+            if e.status in {"selected", "active", "completed"}:
+                p["selected"] += 1
+
+        place_rows = (
+            await session.execute(
+                select(PlacementRegistration, PlacementDrive)
+                .join(PlacementDrive, PlacementDrive.id == PlacementRegistration.placement_drive_id)
+                .where(PlacementRegistration.student_id.in_(student_ids))
+            )
+        ).all()
+        for reg, drive in place_rows:
+            p = partners_map.setdefault(
+                drive.company_name,
+                {
+                    "domain": drive.role_type,
+                    "types": set(),
+                    "internships": set(),
+                    "selected": 0,
+                    "placements": 0,
+                    "faculty_eng": 0,
+                    "research": 0,
+                },
+            )
+            p["types"].add("placement")
+            if reg.status in {"offered", "accepted"}:
+                p["placements"] += 1
+
+    if faculty_ids:
+        fac_apps = (
+            await session.execute(
+                select(FacultyApplication, FacultyOpportunity)
+                .join(FacultyOpportunity, FacultyOpportunity.id == FacultyApplication.opportunity_id)
+                .where(FacultyApplication.faculty_id.in_(faculty_ids))
+            )
+        ).all()
+        for _fa, opp in fac_apps:
+            p = partners_map.setdefault(
+                opp.organization_name,
+                {
+                    "domain": opp.domain,
+                    "types": set(),
+                    "internships": set(),
+                    "selected": 0,
+                    "placements": 0,
+                    "faculty_eng": 0,
+                    "research": 0,
+                },
+            )
+            p["types"].add("research")
+            p["faculty_eng"] += 1
+
+        workspaces = list(
+            (
+                await session.scalars(
+                    select(CollaborationWorkspace).where(CollaborationWorkspace.faculty_lead_id.in_(faculty_ids))
+                )
+            ).all()
+        )
+        for ws in workspaces:
+            p = partners_map.setdefault(
+                ws.organization_name,
+                {
+                    "domain": ws.collaboration_type,
+                    "types": set(),
+                    "internships": set(),
+                    "selected": 0,
+                    "placements": 0,
+                    "faculty_eng": 0,
+                    "research": 0,
+                },
+            )
+            p["types"].add("research")
+            p["research"] += 1
+
     partners = [
         IndustryPartnerSummary(
-            partner_name="TechNova AI Solutions",
-            domain="Artificial Intelligence & Enterprise Software",
-            partner_types=["internship", "placement", "research", "training", "projects"],
-            internships_posted=18,
-            students_selected=95,
-            placements_offered=95,
-            learning_programs_count=5,
-            faculty_engagements_count=12,
-            research_collaborations_count=8,
-            status="Active Premier Partner",
-        ),
-        IndustryPartnerSummary(
-            partner_name="CloudSphere Technologies",
-            domain="Cloud Systems & DevOps Infrastructure",
-            partner_types=["internship", "placement", "research", "training"],
-            internships_posted=14,
-            students_selected=65,
-            placements_offered=65,
-            learning_programs_count=4,
-            faculty_engagements_count=8,
-            research_collaborations_count=5,
+            partner_name=name,
+            domain=vals["domain"],
+            partner_types=sorted(vals["types"]),
+            internships_posted=len(vals["internships"]),
+            students_selected=vals["selected"],
+            placements_offered=vals["placements"],
+            learning_programs_count=0,
+            faculty_engagements_count=vals["faculty_eng"],
+            research_collaborations_count=vals["research"],
             status="Active Partner",
-        ),
-        IndustryPartnerSummary(
-            partner_name="Vision Analytics Labs",
-            domain="Applied AI & Predictive Analytics",
-            partner_types=["internship", "placement", "research", "projects"],
-            internships_posted=10,
-            students_selected=50,
-            placements_offered=50,
-            learning_programs_count=3,
-            faculty_engagements_count=6,
-            research_collaborations_count=5,
-            status="Active Partner",
-        ),
+        )
+        for name, vals in sorted(partners_map.items())
     ]
 
     return IndustryPartnershipOverview(
         total_partners=len(partners),
-        internship_partners=3,
-        placement_partners=3,
-        training_partners=3,
-        research_partners=3,
-        mentorship_partners=3,
+        internship_partners=sum(1 for p in partners if "internship" in p.partner_types),
+        placement_partners=sum(1 for p in partners if "placement" in p.partner_types),
+        training_partners=sum(1 for p in partners if "training" in p.partner_types),
+        research_partners=sum(1 for p in partners if "research" in p.partner_types),
+        mentorship_partners=sum(1 for p in partners if "mentorship" in p.partner_types),
         partners=partners,
     )
 
@@ -1203,36 +1555,117 @@ async def get_industry_partner_detail(
     institution_id: UUID | None = None,
 ) -> IndustryPartnerDetail:
     clean_name = partner_name.strip()
+    norm_partner = _normalize_name(clean_name)
+    _, students = await _scoped_students(session, institution_id)
+    _, faculty = await _scoped_faculty(session, institution_id)
+    student_ids = [s.id for s in students]
+    faculty_ids = [f.id for f in faculty]
+    faculty_map = {f.id: f for f in faculty}
+
+    student_engagements: list[dict[str, Any]] = []
+    faculty_engagements: list[dict[str, Any]] = []
+    posted_opportunities: list[dict[str, Any]] = []
+    placement_drives: list[dict[str, Any]] = []
+    research_and_consultancy: list[dict[str, Any]] = []
+
+    if student_ids:
+        intern_rows = (
+            await session.execute(
+                select(InternshipEngagement, Internship)
+                .join(Internship, Internship.id == InternshipEngagement.internship_id)
+                .join(Recruiter, Recruiter.id == Internship.recruiter_id)
+                .where(
+                    InternshipEngagement.student_id.in_(student_ids),
+                    func.lower(func.trim(Recruiter.company_name)) == norm_partner,
+                )
+            )
+        ).all()
+        by_internship: dict[UUID, dict[str, Any]] = {}
+        for e, intern in intern_rows:
+            entry = by_internship.setdefault(
+                intern.id,
+                {"title": intern.title, "enrolled": 0, "status": e.status},
+            )
+            entry["enrolled"] += 1
+        for vals in by_internship.values():
+            student_engagements.append(
+                {"program": vals["title"], "students_enrolled": vals["enrolled"], "status": vals["status"]}
+            )
+            posted_opportunities.append({"title": vals["title"], "type": "internship"})
+
+        place_rows = (
+            await session.execute(
+                select(PlacementRegistration, PlacementDrive)
+                .join(PlacementDrive, PlacementDrive.id == PlacementRegistration.placement_drive_id)
+                .where(
+                    PlacementRegistration.student_id.in_(student_ids),
+                    func.lower(func.trim(PlacementDrive.company_name)) == norm_partner,
+                )
+            )
+        ).all()
+        drives_agg: dict[UUID, dict[str, Any]] = {}
+        for reg, drive in place_rows:
+            d = drives_agg.setdefault(
+                drive.id,
+                {"drive_title": drive.title, "passing_year": drive.passing_year, "offers_made": 0, "status": drive.status},
+            )
+            if reg.status in {"offered", "accepted"}:
+                d["offers_made"] += 1
+        placement_drives.extend(drives_agg.values())
+
+    if faculty_ids:
+        fac_apps = (
+            await session.execute(
+                select(FacultyApplication, FacultyOpportunity)
+                .join(FacultyOpportunity, FacultyOpportunity.id == FacultyApplication.opportunity_id)
+                .where(
+                    FacultyApplication.faculty_id.in_(faculty_ids),
+                    func.lower(func.trim(FacultyOpportunity.organization_name)) == norm_partner,
+                )
+            )
+        ).all()
+        for fa, opp in fac_apps:
+            fac = faculty_map.get(fa.faculty_id)
+            faculty_engagements.append(
+                {
+                    "faculty": fac.full_name if fac else "Faculty",
+                    "department": fac.department if fac else "",
+                    "role": opp.title,
+                    "status": fa.status,
+                }
+            )
+        workspaces = list(
+            (
+                await session.scalars(
+                    select(CollaborationWorkspace).where(
+                        CollaborationWorkspace.faculty_lead_id.in_(faculty_ids),
+                        func.lower(func.trim(CollaborationWorkspace.organization_name)) == norm_partner,
+                    )
+                )
+            ).all()
+        )
+        for ws in workspaces:
+            research_and_consultancy.append(
+                {"title": ws.title, "type": ws.collaboration_type, "status": ws.status}
+            )
+
     return IndustryPartnerDetail(
         partner_name=clean_name,
-        domain="Enterprise Cloud & Intelligent Platforms",
+        domain="Industry Partner" if (student_engagements or faculty_engagements or placement_drives or research_and_consultancy) else "Unavailable",
         partner_overview=(
-            f"Strategic industry partnership with {clean_name} spanning student internships, "
-            "faculty immersion programs, joint sponsored research, and campus hiring drives."
+            f"Recorded academic and placement engagement metrics with {clean_name}."
+            if (student_engagements or faculty_engagements or placement_drives or research_and_consultancy)
+            else f"No persisted engagements recorded yet for {clean_name}."
         ),
-        student_engagements=[
-            {"program": "Summer SDE Internship 2025", "students_enrolled": 16, "status": "In Progress", "avg_rating": 4.8},
-            {"program": "Kubernetes Hackathon Mentorship", "students_enrolled": 24, "status": "Completed", "avg_rating": 4.9},
-        ],
-        faculty_engagements=[
-            {"faculty": "Dr. Arvind Rao", "department": "CSE", "role": "Principal Investigator (Cloud Research Grant)", "status": "Active"},
-            {"faculty": "Prof. Meera Sen", "department": "IT", "role": "FDP Participant (Zero Trust Architecture)", "status": "Completed"},
-        ],
-        posted_opportunities=[
-            {"title": "Cloud Systems Engineer Intern", "type": "internship", "stipend": "₹40,000/mo", "location": "Hybrid / Bangalore"},
-            {"title": "Campus Placement Drive 2025", "type": "placement", "ctc": "18.5 LPA", "location": "Bangalore / Pune"},
-        ],
-        placement_drives=[
-            {"drive_title": "Annual University Campus Drive 2025", "passing_year": 2025, "offers_made": 14, "status": "Offers Accepted"},
-        ],
-        research_and_consultancy=[
-            {"title": "Deterministic Verification for Microservices", "grant_amount": "₹25,00,000", "duration_months": 12, "status": "Active Phase 2"},
-        ],
+        student_engagements=student_engagements,
+        faculty_engagements=faculty_engagements,
+        posted_opportunities=posted_opportunities,
+        placement_drives=placement_drives,
+        research_and_consultancy=research_and_consultancy,
         outcome_metrics={
-            "retention_rate_pct": 92.5,
-            "intern_to_ppo_conversion_pct": 65.0,
-            "average_compensation_lpa": 16.8,
-            "collaboration_longevity_years": 3,
+            "student_engagements_count": len(student_engagements),
+            "faculty_engagements_count": len(faculty_engagements),
+            "placement_drives_count": len(placement_drives),
         },
     )
 
@@ -1241,75 +1674,81 @@ async def get_learning_effectiveness(
     session: AsyncSession,
     institution_id: UUID | None = None,
 ) -> LearningEffectivenessOverview:
-    courses = [
-        CourseEffectivenessMetric(
-            course_id="crs-docker-foundations",
-            title="Docker Foundations & Microservice Containers",
-            category="DevOps & Infrastructure",
-            provider="Skill Passport Academy",
-            enrolled_count=83,
-            completed_count=68,
-            completion_rate=81.9,
-            targeted_skills=["Docker", "Linux Containers", "CI/CD"],
-            baseline_readiness_avg=58.0,
-            post_completion_readiness_avg=74.5,
-            readiness_gain=16.5,
-            placement_correlation_rate=88.0,
-            department_participation=[
-                {"department": "CSE", "students": 44},
-                {"department": "IT", "students": 26},
-                {"department": "ECE", "students": 13},
-            ],
-        ),
-        CourseEffectivenessMetric(
-            course_id="crs-oauth-security",
-            title="OAuth 2.0 & Secure Web Architecture",
-            category="Cybersecurity & IAM",
-            provider="SecureLayer Labs",
-            enrolled_count=64,
-            completed_count=52,
-            completion_rate=81.3,
-            targeted_skills=["OAuth2", "JWT", "API Security"],
-            baseline_readiness_avg=52.0,
-            post_completion_readiness_avg=76.0,
-            readiness_gain=24.0,
-            placement_correlation_rate=91.5,
-            department_participation=[
-                {"department": "CSE", "students": 38},
-                {"department": "IT", "students": 26},
-            ],
-        ),
-        CourseEffectivenessMetric(
-            course_id="crs-fastapi-backend",
-            title="Production FastAPI & Async Microservices",
-            category="Backend Engineering",
-            provider="Skill Passport Academy",
-            enrolled_count=76,
-            completed_count=65,
-            completion_rate=85.5,
-            targeted_skills=["FastAPI", "AsyncIO", "SQLAlchemy"],
-            baseline_readiness_avg=62.0,
-            post_completion_readiness_avg=82.0,
-            readiness_gain=20.0,
-            placement_correlation_rate=94.0,
-            department_participation=[
-                {"department": "CSE", "students": 48},
-                {"department": "IT", "students": 28},
-            ],
-        ),
-    ]
+    inst, students = await _scoped_students(session, institution_id)
+    student_ids = [s.id for s in students]
+    if not student_ids:
+        return LearningEffectivenessOverview(
+            total_enrolled=0,
+            total_completed=0,
+            overall_completion_rate=0.0,
+            average_readiness_gain=0.0,
+            courses=[],
+        )
 
-    total_enr = sum(c.enrolled_count for c in courses)
-    total_cmp = sum(c.completed_count for c in courses)
-    comp_rate = round((total_cmp / total_enr * 100), 1) if total_enr else 0.0
-    avg_gain = round(sum(c.readiness_gain for c in courses) / len(courses), 1) if courses else 0.0
+    rows = (
+        await session.execute(
+            select(CourseEnrollment, LearningCourse)
+            .join(LearningCourse, LearningCourse.id == CourseEnrollment.course_id)
+            .where(CourseEnrollment.student_id.in_(student_ids))
+        )
+    ).all()
+    if not rows:
+        return LearningEffectivenessOverview(
+            total_enrolled=0,
+            total_completed=0,
+            overall_completion_rate=0.0,
+            average_readiness_gain=0.0,
+            courses=[],
+        )
 
+    student_map = {s.id: s for s in students}
+    by_course: dict[UUID, dict[str, Any]] = {}
+    for enr, course in rows:
+        item = by_course.setdefault(
+            course.id,
+            {"course": course, "enrolled": set(), "completed": set(), "dept_students": defaultdict(set)},
+        )
+        item["enrolled"].add(enr.student_id)
+        if enr.status == "completed":
+            item["completed"].add(enr.student_id)
+        st = student_map.get(enr.student_id)
+        if st:
+            item["dept_students"][_student_department(st, inst)].add(enr.student_id)
+
+    course_metrics: list[CourseEffectivenessMetric] = []
+    for c_id, vals in sorted(by_course.items(), key=lambda kv: (-len(kv[1]["enrolled"]), kv[1]["course"].title)):
+        course = vals["course"]
+        enr_cnt = len(vals["enrolled"])
+        cmp_cnt = len(vals["completed"])
+        course_metrics.append(
+            CourseEffectivenessMetric(
+                course_id=str(c_id),
+                title=course.title,
+                category=course.category,
+                provider=course.provider,
+                enrolled_count=enr_cnt,
+                completed_count=cmp_cnt,
+                completion_rate=round(100.0 * cmp_cnt / max(enr_cnt, 1), 1),
+                targeted_skills=list(course.skills or []),
+                baseline_readiness_avg=0.0,
+                post_completion_readiness_avg=0.0,
+                readiness_gain=0.0,
+                placement_correlation_rate=0.0,
+                department_participation=[
+                    {"department": d, "students": len(sids)}
+                    for d, sids in sorted(vals["dept_students"].items())
+                ],
+            )
+        )
+
+    total_enr = sum(c.enrolled_count for c in course_metrics)
+    total_cmp = sum(c.completed_count for c in course_metrics)
     return LearningEffectivenessOverview(
         total_enrolled=total_enr,
         total_completed=total_cmp,
-        overall_completion_rate=comp_rate,
-        average_readiness_gain=avg_gain,
-        courses=courses,
+        overall_completion_rate=round(100.0 * total_cmp / max(total_enr, 1), 1) if total_enr else 0.0,
+        average_readiness_gain=0.0,
+        courses=course_metrics,
     )
 
 
@@ -1317,61 +1756,77 @@ async def get_at_risk_cohorts(
     session: AsyncSession,
     institution_id: UUID | None = None,
 ) -> AtRiskCohortSummary:
-    risk_groups = [
-        AtRiskCohortGroup(
-            risk_category="Low Placement Readiness (<50%)",
-            severity="Critical",
-            affected_students_count=14,
-            department="Cross-Departmental (Final Year 2025)",
-            graduation_year=2025,
-            key_signals=[
-                "Readiness score below 50%",
-                "Zero verified technical evidence items in Passport",
-                "No campus placement applications submitted",
-            ],
-            recommended_action="Enroll into Intensive Placement Bootcamp and assign dedicated faculty mentor.",
-        ),
-        AtRiskCohortGroup(
-            risk_category="Missing Skill Assessments",
-            severity="Warning",
-            affected_students_count=19,
-            department="Electronics & Communication (2025)",
-            graduation_year=2025,
-            key_signals=[
-                "Aptitude assessment not attempted",
-                "Embedded system domain test pending",
-            ],
-            recommended_action="Send automated assessment reminders and schedule faculty lab testing window.",
-        ),
-        AtRiskCohortGroup(
-            risk_category="Unresolved Core Skill Gaps",
-            severity="Warning",
-            affected_students_count=22,
-            department="Information Technology (2026 Pre-Final)",
-            graduation_year=2026,
-            key_signals=[
-                "Cybersecurity and Containerization gaps unaddressed",
-                "Low participation in Learning Hub tracks",
-            ],
-            recommended_action="Integrate Docker & OAuth modules into upcoming semester lab curriculum.",
-        ),
-        AtRiskCohortGroup(
-            risk_category="Inactive Internship Preparation",
-            severity="Moderate",
-            affected_students_count=16,
-            department="Mechanical Engineering (2025)",
-            graduation_year=2025,
-            key_signals=[
-                "No active industrial internship engagement",
-                "Incomplete resume profile",
-            ],
-            recommended_action="Pair with Industry Mentorship Sessions in Robotics & Smart Manufacturing.",
-        ),
-    ]
+    inst, students = await _scoped_students(session, institution_id)
+    student_ids = [s.id for s in students]
+    if not student_ids:
+        return AtRiskCohortSummary(total_at_risk_students=0, risk_groups=[])
 
-    total_risk = sum(g.affected_students_count for g in risk_groups)
+    verified_rows = (
+        await session.execute(
+            select(StudentSkill.student_id, func.count(StudentSkill.id))
+            .where(
+                StudentSkill.student_id.in_(student_ids),
+                StudentSkill.verification_tier == VerificationTier.verified,
+            )
+            .group_by(StudentSkill.student_id)
+        )
+    ).all()
+    verified_counts = {sid: int(cnt) for sid, cnt in verified_rows}
+
+    assessed_students = set(
+        (
+            await session.scalars(
+                select(AssessmentAttempt.student_id)
+                .where(AssessmentAttempt.student_id.in_(student_ids))
+                .distinct()
+            )
+        ).all()
+    )
+
+    cur_year = datetime.now(UTC).year
+    low_readiness: dict[tuple[str, int], int] = defaultdict(int)
+    missing_assessments: dict[tuple[str, int], int] = defaultdict(int)
+    at_risk_ids: set[UUID] = set()
+
+    for student in students:
+        dept = _student_department(student, inst)
+        yr = student.graduation_year or cur_year
+        ver_cnt = verified_counts.get(student.id, 0)
+        if ver_cnt == 0:
+            low_readiness[(dept, yr)] += 1
+            at_risk_ids.add(student.id)
+        if student.id not in assessed_students:
+            missing_assessments[(dept, yr)] += 1
+            at_risk_ids.add(student.id)
+
+    risk_groups: list[AtRiskCohortGroup] = []
+    for (dept, yr), cnt in sorted(low_readiness.items()):
+        risk_groups.append(
+            AtRiskCohortGroup(
+                risk_category="Zero Verified Passport Skills",
+                severity="Critical",
+                affected_students_count=cnt,
+                department=dept,
+                graduation_year=yr,
+                key_signals=["No verified technical skill evidence on record"],
+                recommended_action="Collect evidence submissions and trigger verification extraction.",
+            )
+        )
+    for (dept, yr), cnt in sorted(missing_assessments.items()):
+        risk_groups.append(
+            AtRiskCohortGroup(
+                risk_category="No Skill Assessments Attempted",
+                severity="Warning",
+                affected_students_count=cnt,
+                department=dept,
+                graduation_year=yr,
+                key_signals=["Zero completed assessment attempts"],
+                recommended_action="Assign baseline skill assessments to unassessed students.",
+            )
+        )
+
     return AtRiskCohortSummary(
-        total_at_risk_students=total_risk,
+        total_at_risk_students=len(at_risk_ids),
         risk_groups=risk_groups,
     )
 
@@ -1381,51 +1836,9 @@ async def list_action_plans(
     institution_id: UUID | None = None,
 ) -> list[ActionPlanResponse]:
     stmt = select(InstitutionActionPlan).order_by(InstitutionActionPlan.created_at.desc())
-    if institution_id:
+    if institution_id is not None:
         stmt = stmt.where(InstitutionActionPlan.institution_id == institution_id)
     plans = (await session.scalars(stmt)).all()
-
-    if not plans:
-        # Seed default action plans for immediate demo actionability
-        default_actions = [
-            InstitutionActionPlan(
-                institution_id=institution_id,
-                title="CSE Cloud & DevOps Curriculum Integration",
-                action_type="curriculum",
-                related_department="Computer Science & Engineering",
-                source_insight="Industry demand for Kubernetes (92%) vs student supply (48%) shows high severity gap.",
-                priority="high",
-                owner="Prof. Arvind Rao (Head of AI / CSE)",
-                status="in_progress",
-                outcome_notes="Lab syllabus updated and cloud credits provisioned.",
-            ),
-            InstitutionActionPlan(
-                institution_id=institution_id,
-                title="Zero-Trust API Security Masterclass & Hackathon",
-                action_type="workshop",
-                related_department="All Departments",
-                source_insight="Cybersecurity student competency is 43 points below market demand benchmarks.",
-                priority="critical",
-                owner="Dean of Academic Affairs",
-                status="planned",
-                outcome_notes="Scheduled for Month 3 with industry partner SecureLayer.",
-            ),
-            InstitutionActionPlan(
-                institution_id=institution_id,
-                title="Pre-Placement Intensive Readiness Drive",
-                action_type="placement_prep",
-                related_department="Cross-Departmental",
-                source_insight="14 final-year students identified with readiness below 50%.",
-                priority="critical",
-                owner="Director of Career Services",
-                status="in_progress",
-                outcome_notes="Mandatory mock interviews and technical mentor pairing initiated.",
-            ),
-        ]
-        for a in default_actions:
-            session.add(a)
-        await session.commit()
-        plans = (await session.scalars(stmt)).all()
 
     return [
         ActionPlanResponse(
@@ -1495,9 +1908,7 @@ async def update_action_plan(
     institution_id: UUID | None = None,
 ) -> ActionPlanResponse | None:
     plan = await session.get(InstitutionActionPlan, plan_id)
-    if not plan or (
-        institution_id is not None and plan.institution_id != institution_id
-    ):
+    if not plan or (institution_id is not None and plan.institution_id != institution_id):
         return None
 
     if payload.title is not None:
@@ -1540,9 +1951,7 @@ async def delete_action_plan(
     institution_id: UUID | None = None,
 ) -> bool:
     plan = await session.get(InstitutionActionPlan, plan_id)
-    if not plan or (
-        institution_id is not None and plan.institution_id != institution_id
-    ):
+    if not plan or (institution_id is not None and plan.institution_id != institution_id):
         return False
     await session.delete(plan)
     await session.commit()
@@ -1553,48 +1962,40 @@ async def get_institution_alerts(
     session: AsyncSession,
     institution_id: UUID | None = None,
 ) -> InstitutionAlertsResponse:
-    alerts = [
-        InstitutionAlertItem(
-            id="alt-sec-gap",
-            alert_type="critical_gap",
-            severity="critical",
-            title="Critical Skill Gap in Cybersecurity",
-            message="Student competency in OAuth 2.0 & API Security is 43 points below industry demand benchmarks.",
-            department="Computer Science & Information Technology",
-            target_tab="interventions",
-            action_label="Create Security Intervention Plan",
-        ),
-        InstitutionAlertItem(
-            id="alt-risk-readiness",
-            alert_type="placement_readiness",
-            severity="critical",
-            title="14 Final-Year Students Below Readiness Threshold",
-            message="14 students currently hold readiness below 50% without active placement registrations.",
-            department="Cross-Departmental",
-            target_tab="cohorts",
-            action_label="Review At-Risk Cohort",
-        ),
-        InstitutionAlertItem(
-            id="alt-ece-intern",
-            alert_type="internship_participation",
-            severity="warning",
-            title="ECE Internship Participation Lagging",
-            message="ECE internship participation (80%) is below the institutional average (88.5%).",
-            department="Electronics & Communication",
-            target_tab="internships",
-            action_label="Explore Embedded Opportunities",
-        ),
-        InstitutionAlertItem(
-            id="alt-mech-faculty",
-            alert_type="faculty_engagement",
-            severity="warning",
-            title="Mechanical Faculty Industry Engagement Window",
-            message="3 faculty members have completed FDP requirements and are eligible for industrial immersion.",
-            department="Mechanical Engineering",
-            target_tab="faculty",
-            action_label="View Faculty Programs",
-        ),
-    ]
+    alerts: list[InstitutionAlertItem] = []
+    at_risk = await get_at_risk_cohorts(session, institution_id)
+    for idx, grp in enumerate(at_risk.risk_groups):
+        if grp.affected_students_count > 0:
+            alerts.append(
+                InstitutionAlertItem(
+                    id=f"alt-risk-{idx}",
+                    alert_type="at_risk_cohort",
+                    severity=grp.severity.lower(),
+                    title=f"{grp.affected_students_count} student(s): {grp.risk_category}",
+                    message=grp.recommended_action,
+                    department=grp.department,
+                    target_tab="cohorts",
+                    action_label="Review At-Risk Cohort",
+                )
+            )
+    recs = await get_intervention_recommendations(session, institution_id)
+    for idx, rec in enumerate(recs):
+        if rec.gap_severity in {"Critical", "High"}:
+            alerts.append(
+                InstitutionAlertItem(
+                    id=f"alt-gap-{idx}",
+                    alert_type="skill_gap",
+                    severity=rec.gap_severity.lower(),
+                    title=f"{rec.gap_severity} Skill Gap in {rec.skill}",
+                    message=(
+                        f"Student supply ({rec.student_supply_index}%) trails demand "
+                        f"({rec.industry_demand_index}%) across {rec.affected_student_count} student(s)."
+                    ),
+                    department=", ".join(rec.affected_departments[:2]) if rec.affected_departments else None,
+                    target_tab="interventions",
+                    action_label="Plan Intervention",
+                )
+            )
     return InstitutionAlertsResponse(alerts=alerts)
 
 
@@ -1602,52 +2003,37 @@ async def get_collaboration_relationships(
     session: AsyncSession,
     institution_id: UUID | None = None,
 ) -> CollaborationRelationshipsResponse:
-    relationships = [
-        CollaborationRelationshipItem(
-            id="rel-1",
-            industry_partner="Hyperscale Cloud Labs",
-            faculty_lead="Dr. Arvind Rao",
-            faculty_department="Computer Science & Engineering",
-            student_team_or_cohort="Cloud Architecture Cohort (8 Students)",
-            initiative_title="High-Throughput Vector Indexing Research Project",
-            initiative_type="research_grant",
-            status="Active Phase 2",
-            outcome_metric="₹25,00,000 Grant & 4 PPOs",
-        ),
-        CollaborationRelationshipItem(
-            id="rel-2",
-            industry_partner="SecureLayer Cyber Systems",
-            faculty_lead="Prof. Meera Sen",
-            faculty_department="Information Technology",
-            student_team_or_cohort="Security Audit Team (6 Students)",
-            initiative_title="Zero Trust API Security Verification Framework",
-            initiative_type="live_project",
-            status="In Progress",
-            outcome_metric="2 Research Papers & 6 Internships",
-        ),
-        CollaborationRelationshipItem(
-            id="rel-3",
-            industry_partner="Cognitive AI Works",
-            faculty_lead="Dr. Rohit Menon",
-            faculty_department="Computer Science & Engineering",
-            student_team_or_cohort="LLM Evaluation Student Group (12 Students)",
-            initiative_title="Deterministic AI Match Engine Benchmark Challenge",
-            initiative_type="hackathon",
-            status="Completed",
-            outcome_metric="₹1,50,000 Prize & 8 Offers",
-        ),
-        CollaborationRelationshipItem(
-            id="rel-4",
-            industry_partner="FinPay Global Technologies",
-            faculty_lead="Prof. K. Venkatesh",
-            faculty_department="Electronics & Communication",
-            student_team_or_cohort="Embedded Firmware Cohort (5 Students)",
-            initiative_title="NextGen Secure Payment Terminal Firmware",
-            initiative_type="fdp_mentorship",
-            status="Active",
-            outcome_metric="10 Hardware Kits & 5 Internships",
-        ),
-    ]
+    _, faculty_list = await _scoped_faculty(session, institution_id)
+    faculty_ids = [f.id for f in faculty_list]
+    if not faculty_ids:
+        return CollaborationRelationshipsResponse(total_collaborations=0, relationships=[])
+
+    faculty_map = {f.id: f for f in faculty_list}
+    workspaces = list(
+        (
+            await session.scalars(
+                select(CollaborationWorkspace)
+                .where(CollaborationWorkspace.faculty_lead_id.in_(faculty_ids))
+                .order_by(CollaborationWorkspace.created_at.desc())
+            )
+        ).all()
+    )
+    relationships: list[CollaborationRelationshipItem] = []
+    for ws in workspaces:
+        fac = faculty_map.get(ws.faculty_lead_id)
+        relationships.append(
+            CollaborationRelationshipItem(
+                id=str(ws.id),
+                industry_partner=ws.organization_name,
+                faculty_lead=fac.full_name if fac else "Faculty Lead",
+                faculty_department=fac.department if fac else "General",
+                student_team_or_cohort=f"{len(ws.participants or [])} Participant(s)",
+                initiative_title=ws.title,
+                initiative_type=ws.collaboration_type,
+                status=ws.status,
+                outcome_metric=ws.outcome_summary or f"{ws.progress_percentage}% complete",
+            )
+        )
 
     return CollaborationRelationshipsResponse(
         total_collaborations=len(relationships),
@@ -1663,75 +2049,142 @@ async def generate_institution_report(
     rtype = report_type.lower().strip()
     now = datetime.now(UTC)
 
-    if rtype in ["skill_gap", "skill_gaps", "gaps"]:
+    if rtype in {"skill_gap", "skill_gaps", "gaps"}:
         title = "Institutional Skill Gap & Industry Demand Audit Report"
-        columns = ["Skill Area", "Category", "Industry Demand Index", "Student Supply Index", "Gap Severity", "Affected Students", "Recommended Action"]
-        rows = [
-            {"Skill Area": "Cloud / Kubernetes", "Category": "DevOps", "Industry Demand Index": "92%", "Student Supply Index": "48%", "Gap Severity": "High", "Affected Students": 47, "Recommended Action": "Kubernetes & Cloud Lab Integration"},
-            {"Skill Area": "Cybersecurity & OAuth", "Category": "Security", "Industry Demand Index": "78%", "Student Supply Index": "35%", "Gap Severity": "Critical", "Affected Students": 56, "Recommended Action": "Zero Trust API Security Workshop"},
-            {"Skill Area": "PyTorch / GenAI", "Category": "AI / ML", "Industry Demand Index": "89%", "Student Supply Index": "62%", "Gap Severity": "Medium", "Affected Students": 32, "Recommended Action": "RAG & Vector Search Bootcamp"},
-            {"Skill Area": "TypeScript & React", "Category": "Frontend", "Industry Demand Index": "85%", "Student Supply Index": "82%", "Gap Severity": "Balanced", "Affected Students": 12, "Recommended Action": "Advanced State Management Elective"},
-            {"Skill Area": "FastAPI & Microservices", "Category": "Backend", "Industry Demand Index": "84%", "Student Supply Index": "55%", "Gap Severity": "Medium", "Affected Students": 28, "Recommended Action": "Async Microservices Lab"},
+        columns = [
+            "Skill Area",
+            "Category",
+            "Industry Demand Index",
+            "Student Supply Index",
+            "Gap Severity",
+            "Affected Students",
         ]
-    elif rtype in ["department_readiness", "department", "departments"]:
+        recs = await get_intervention_recommendations(session, institution_id)
+        rows = [
+            {
+                "Skill Area": r.skill,
+                "Category": r.skill_cluster,
+                "Industry Demand Index": f"{r.industry_demand_index}%",
+                "Student Supply Index": f"{r.student_supply_index}%",
+                "Gap Severity": r.gap_severity,
+                "Affected Students": r.affected_student_count,
+            }
+            for r in recs
+        ]
+    elif rtype in {"department_readiness", "department", "departments"}:
         title = "Department-Wise Employability & Competency Report"
-        columns = ["Department", "Total Enrolled", "Avg Verified Skills", "Employability Index", "Placement Conversion", "Internship Rate"]
-        rows = [
-            {"Department": "Computer Science & Engineering", "Total Enrolled": 58, "Avg Verified Skills": 4.8, "Employability Index": "88.5%", "Placement Conversion": "96.8%", "Internship Rate": "92.0%"},
-            {"Department": "Information Technology", "Total Enrolled": 38, "Avg Verified Skills": 4.2, "Employability Index": "84.0%", "Placement Conversion": "86.4%", "Internship Rate": "86.5%"},
-            {"Department": "Electronics & Communication", "Total Enrolled": 32, "Avg Verified Skills": 3.8, "Employability Index": "76.0%", "Placement Conversion": "88.9%", "Internship Rate": "80.0%"},
-            {"Department": "Mechanical Engineering", "Total Enrolled": 26, "Avg Verified Skills": 3.2, "Employability Index": "68.0%", "Placement Conversion": "70.0%", "Internship Rate": "72.0%"},
+        columns = [
+            "Department",
+            "Total Enrolled",
+            "Avg Verified Skills",
+            "Placement Rate",
+            "Internship Rate",
         ]
-    elif rtype in ["internship", "internships"]:
+        overview = await get_institution_analytics(session, institution_id)
+        rows = [
+            {
+                "Department": d.department,
+                "Total Enrolled": d.total_students,
+                "Avg Verified Skills": d.verified_skills_average,
+                "Placement Rate": f"{d.placement_rate}%",
+                "Internship Rate": f"{d.internship_rate}%",
+            }
+            for d in overview.department_metrics
+        ]
+    elif rtype in {"internship", "internships"}:
         title = "Institutional Internship & Apprenticeship Lifecycle Report"
-        columns = ["Department", "Eligible Students", "Applied", "Selected", "Active Internships", "Completed", "Completion Rate", "PPO Conversion Rate"]
+        columns = ["Department", "Eligible Students", "Active Internships", "Completed", "Participation Rate"]
+        monitoring = await get_internship_monitoring(session, institution_id)
         rows = [
-            {"Department": "Computer Science & Engineering", "Eligible Students": 58, "Applied": 54, "Selected": 28, "Active Internships": 24, "Completed": 16, "Completion Rate": "92.0%", "PPO Conversion Rate": "62.5%"},
-            {"Department": "Information Technology", "Eligible Students": 38, "Applied": 34, "Selected": 18, "Active Internships": 14, "Completed": 10, "Completion Rate": "86.5%", "PPO Conversion Rate": "50.0%"},
-            {"Department": "Electronics & Communication", "Eligible Students": 32, "Applied": 24, "Selected": 12, "Active Internships": 8, "Completed": 8, "Completion Rate": "80.0%", "PPO Conversion Rate": "37.5%"},
+            {
+                "Department": item["department"],
+                "Eligible Students": item["eligible"],
+                "Active Internships": item["active"],
+                "Completed": item["completed"],
+                "Participation Rate": f"{item['rate']}%",
+            }
+            for item in monitoring.by_department
         ]
-    elif rtype in ["placement", "placements"]:
+    elif rtype in {"placement", "placements"}:
         title = "Campus Placement Outcomes & Recruiter Compatibility Report"
-        columns = ["Placement Drive Title", "Host Company", "Role Type", "Passing Year", "Eligible", "Shortlisted", "Offers Secured", "Placement Rate"]
+        columns = ["Host Company", "Drives", "Offers Secured", "Highest CTC"]
+        place_mon = await get_placement_monitoring(session, institution_id)
         rows = [
-            {"Placement Drive Title": "Annual University Campus Drive 2025", "Host Company": "Hyperscale Cloud Corp", "Role Type": "SDE-1", "Passing Year": 2025, "Eligible": 72, "Shortlisted": 34, "Offers Secured": 14, "Placement Rate": "19.4%"},
-            {"Placement Drive Title": "FinSecure Software Recruitment 2025", "Host Company": "FinSecure Labs", "Role Type": "Security Engineer", "Passing Year": 2025, "Eligible": 56, "Shortlisted": 22, "Offers Secured": 10, "Placement Rate": "17.8%"},
-            {"Placement Drive Title": "Full Stack & Cloud Hiring Drive", "Host Company": "Apex NextGen Systems", "Role Type": "Full Stack Dev", "Passing Year": 2025, "Eligible": 64, "Shortlisted": 28, "Offers Secured": 12, "Placement Rate": "18.7%"},
+            {
+                "Host Company": item["company"],
+                "Drives": item["drives"],
+                "Offers Secured": item["offers"],
+                "Highest CTC": item["highest_ctc"],
+            }
+            for item in place_mon.by_company
         ]
-    elif rtype in ["faculty_engagement", "faculty"]:
-        title = "Faculty-Industry Immersion & Research Collaboration Report"
-        columns = ["Department", "Faculty Lead", "Designation", "Opportunity Type", "Industry Partner", "Status", "Grant / Stipend"]
+    elif rtype in {"faculty_engagement", "faculty"}:
+        title = "Faculty-Industry Immersion & Collaboration Report"
+        columns = ["Department", "Faculty Count", "Grants Value", "FDPs"]
+        fac_mon = await get_faculty_engagement_analytics(session, institution_id)
         rows = [
-            {"Department": "CSE", "Faculty Lead": "Dr. Arvind Rao", "Designation": "Professor & Head of AI", "Opportunity Type": "Sponsored Research", "Industry Partner": "Hyperscale Cloud Labs", "Status": "Active Phase 2", "Grant / Stipend": "₹25,00,000"},
-            {"Department": "IT", "Faculty Lead": "Prof. Meera Sen", "Designation": "Associate Professor", "Opportunity Type": "Industrial Immersion", "Industry Partner": "SecureLayer Cyber", "Status": "Completed", "Grant / Stipend": "₹6,00,000"},
-            {"Department": "CSE", "Faculty Lead": "Dr. Rohit Menon", "Designation": "Associate Professor", "Opportunity Type": "FDP & Mentorship", "Industry Partner": "Cognitive AI Frontiers", "Status": "Active", "Grant / Stipend": "₹4,50,000"},
-            {"Department": "ECE", "Faculty Lead": "Prof. K. Venkatesh", "Designation": "Professor", "Opportunity Type": "Hardware Grant", "Industry Partner": "FinPay Technologies", "Status": "Active", "Grant / Stipend": "₹8,00,000"},
+            {
+                "Department": item["department"],
+                "Faculty Count": item["faculty_count"],
+                "Grants Value": item["grants_value"],
+                "FDPs": item["fdps"],
+            }
+            for item in fac_mon.by_department
         ]
-    elif rtype in ["learning_adoption", "learning"]:
+    elif rtype in {"learning_adoption", "learning"}:
         title = "Learning Hub & Certification Effectiveness Report"
-        columns = ["Course Title", "Category", "Provider", "Enrolled", "Completed", "Completion Rate", "Readiness Gain", "Placement Correlation"]
+        columns = ["Course Title", "Category", "Provider", "Enrolled", "Completed", "Completion Rate"]
+        learn_mon = await get_learning_effectiveness(session, institution_id)
         rows = [
-            {"Course Title": "Docker Foundations & Microservices", "Category": "DevOps", "Provider": "Skill Passport Academy", "Enrolled": 83, "Completed": 68, "Completion Rate": "81.9%", "Readiness Gain": "+16.5%", "Placement Correlation": "88.0%"},
-            {"Course Title": "OAuth 2.0 & Secure Web Architecture", "Category": "Cybersecurity", "Provider": "SecureLayer Labs", "Enrolled": 64, "Completed": 52, "Completion Rate": "81.3%", "Readiness Gain": "+24.0%", "Placement Correlation": "91.5%"},
-            {"Course Title": "Production FastAPI & Async Microservices", "Category": "Backend", "Provider": "Skill Passport Academy", "Enrolled": 76, "Completed": 65, "Completion Rate": "85.5%", "Readiness Gain": "+20.0%", "Placement Correlation": "94.0%"},
+            {
+                "Course Title": c.title,
+                "Category": c.category,
+                "Provider": c.provider,
+                "Enrolled": c.enrolled_count,
+                "Completed": c.completed_count,
+                "Completion Rate": f"{c.completion_rate}%",
+            }
+            for c in learn_mon.courses
         ]
-    elif rtype in ["industry_partnerships", "partnerships", "partners"]:
+    elif rtype in {"industry_partnerships", "partnerships", "partners"}:
         title = "Corporate & Industrial Partnership Network Report"
-        columns = ["Partner Name", "Domain", "Partnership Types", "Internships Posted", "Students Selected", "Offers Secured", "Faculty Engagements", "Status"]
-        rows = [
-            {"Partner Name": "Hyperscale Cloud Labs", "Domain": "Cloud Computing", "Partnership Types": "Internship, Placement, Research, Mentorship", "Internships Posted": 12, "Students Selected": 22, "Offers Secured": 14, "Faculty Engagements": 6, "Status": "Premier Partner"},
-            {"Partner Name": "SecureLayer Cyber Systems", "Domain": "Cybersecurity", "Partnership Types": "Internship, Placement, Learning, Mentorship", "Internships Posted": 8, "Students Selected": 12, "Offers Secured": 10, "Faculty Engagements": 4, "Status": "Active Partner"},
-            {"Partner Name": "Cognitive AI Frontiers", "Domain": "Generative AI", "Partnership Types": "Internship, Placement, Research, Mentorship", "Internships Posted": 10, "Students Selected": 14, "Offers Secured": 8, "Faculty Engagements": 5, "Status": "Active Partner"},
-            {"Partner Name": "FinPay Global Technologies", "Domain": "FinTech Systems", "Partnership Types": "Internship, Placement", "Internships Posted": 6, "Students Selected": 10, "Offers Secured": 12, "Faculty Engagements": 2, "Status": "Active Partner"},
+        columns = [
+            "Partner Name",
+            "Domain",
+            "Partnership Types",
+            "Internships Posted",
+            "Students Selected",
+            "Offers Secured",
+            "Faculty Engagements",
+            "Status",
         ]
-    else:  # default industry_demand
-        title = "Industry Skill Demand & Curriculum Alignment Report"
-        columns = ["Skill / Technology", "Domain", "Market Demand Index", "Institutional Supply", "Alignment Status", "Action Plan"]
+        part_mon = await get_industry_partnerships(session, institution_id)
         rows = [
-            {"Skill / Technology": "Cloud Orchestration (Kubernetes)", "Domain": "DevOps", "Market Demand Index": "92%", "Institutional Supply": "48%", "Alignment Status": "High Gap", "Action Plan": "Intervention Plan #1"},
-            {"Skill / Technology": "Zero Trust Security & OAuth", "Domain": "Security", "Market Demand Index": "78%", "Institutional Supply": "35%", "Alignment Status": "Critical Gap", "Action Plan": "Intervention Plan #2"},
-            {"Skill / Technology": "Applied AI & Vector Embeddings", "Domain": "Machine Learning", "Market Demand Index": "89%", "Institutional Supply": "62%", "Alignment Status": "Moderate Gap", "Action Plan": "AI Elective Integration"},
-            {"Skill / Technology": "Modern TypeScript / React", "Domain": "Frontend", "Market Demand Index": "85%", "Institutional Supply": "82%", "Alignment Status": "Aligned", "Action Plan": "Standard Lab Curriculum"},
+            {
+                "Partner Name": p.partner_name,
+                "Domain": p.domain,
+                "Partnership Types": ", ".join(p.partner_types),
+                "Internships Posted": p.internships_posted,
+                "Students Selected": p.students_selected,
+                "Offers Secured": p.placements_offered,
+                "Faculty Engagements": p.faculty_engagements_count,
+                "Status": p.status,
+            }
+            for p in part_mon.partners
+        ]
+    else:
+        title = "Industry Skill Demand & Curriculum Alignment Report"
+        columns = ["Skill Area", "Market Demand Index", "Institutional Supply", "Gap Size", "Severity"]
+        cur_items = await get_curriculum_recommendations(session, institution_id)
+        rows = [
+            {
+                "Skill Area": c.skill_area,
+                "Market Demand Index": f"{c.industry_demand_index}%",
+                "Institutional Supply": f"{c.student_supply_index}%",
+                "Gap Size": f"{c.gap_size}%",
+                "Severity": c.gap_severity,
+            }
+            for c in cur_items
         ]
 
     return InstitutionReportResponse(
@@ -1749,40 +2202,51 @@ async def get_institution_faculty_video_contributions(
     institution_id: UUID | None = None,
     institution_name: str | None = None,
 ) -> InstitutionFacultyVideosResponse:
-    """Retrieve and rank faculty video masterclasses for a university portal by teacher name and value."""
-    resolved_inst_name = "National Institute of Technology Demo University"
-    if institution_id:
-        inst = await session.get(Institution, institution_id)
-        if inst and inst.institution_name:
+    """Retrieve and rank faculty video lectures strictly scoped to one institution."""
+    resolved_inst_name = "All Institutions"
+    scoped_faculty_ids: set[UUID] | None = None
+    norm_name = ""
+
+    if institution_id is not None:
+        inst, fac_list = await _scoped_faculty(session, institution_id)
+        if inst is not None:
             resolved_inst_name = inst.institution_name
+            norm_name = _normalize_name(inst.institution_name)
+        scoped_faculty_ids = {f.id for f in fac_list}
     elif institution_name and institution_name.strip():
         resolved_inst_name = institution_name.strip()
+        norm_name = _normalize_name(resolved_inst_name)
 
-    stmt = select(FacultyVideo).where(FacultyVideo.is_published == True)  # noqa: E712
-    all_videos_list = list((await session.scalars(stmt.order_by(FacultyVideo.created_at.desc()))).all())
+    stmt = select(FacultyVideo).where(FacultyVideo.is_published.is_(True))
+    if institution_id is not None:
+        filters: list[ColumnElement[bool]] = []
+        if scoped_faculty_ids:
+            filters.append(FacultyVideo.faculty_id.in_(scoped_faculty_ids))
+        if norm_name:
+            filters.append(func.lower(func.trim(FacultyVideo.faculty_institution)) == norm_name)
+        if filters:
+            stmt = stmt.where(or_(*filters))
+        else:
+            return InstitutionFacultyVideosResponse(
+                institution_name=resolved_inst_name,
+                total_videos=0,
+                total_faculty_contributors=0,
+                total_video_views=0,
+                avg_views_per_faculty=0.0,
+                top_faculty_contributor=None,
+                faculty_contributions=[],
+                all_videos=[],
+            )
+    elif norm_name:
+        stmt = stmt.where(func.lower(func.trim(FacultyVideo.faculty_institution)) == norm_name)
 
-    norm_name = resolved_inst_name.lower().strip()
-    inst_videos = [
-        v for v in all_videos_list
-        if norm_name in (v.faculty_institution or "").lower()
-        or (v.faculty_institution or "").lower() in norm_name
-    ]
+    active_videos = list(
+        (await session.scalars(stmt.order_by(FacultyVideo.created_at.desc()))).all()
+    )
 
-    if not inst_videos and len(norm_name.split()) > 1:
-        key_words = [w for w in norm_name.split() if len(w) > 3 and w not in {"demo", "university", "institute"}]
-        if key_words:
-            inst_videos = [
-                v for v in all_videos_list
-                if any(kw in (v.faculty_institution or "").lower() for kw in key_words)
-            ]
-
-    active_videos = inst_videos if inst_videos else all_videos_list
-
-    faculty_groups: dict[str, list[FacultyVideo]] = {}
+    faculty_groups: dict[str, list[FacultyVideo]] = defaultdict(list)
     for v in active_videos:
-        key = v.faculty_name.strip() if v.faculty_name else "Unknown Faculty"
-        if key not in faculty_groups:
-            faculty_groups[key] = []
+        key = v.faculty_name.strip() if v.faculty_name else "Faculty Member"
         faculty_groups[key].append(v)
 
     faculty_contributions: list[FacultyMemberContributionSummary] = []
@@ -1791,18 +2255,14 @@ async def get_institution_faculty_video_contributions(
         total_views = sum(v.views_count for v in f_videos)
         avg_views = round(total_views / total_vids, 1) if total_vids > 0 else 0.0
 
-        all_skills: set[str] = set()
-        for v in f_videos:
-            for s in (v.skills_covered or []):
-                if s and s.strip():
-                    all_skills.add(s.strip())
-        skills_taught = sorted(list(all_skills))
-
-        # Teacher Value Score: 1.0 per student view + 50.0 per lecture + 15.0 per distinct skill taught
+        all_skills: set[str] = {
+            s.strip() for v in f_videos for s in (v.skills_covered or []) if s and s.strip()
+        }
+        skills_taught = sorted(all_skills)
         value_score = round((total_views * 1.0) + (total_vids * 50.0) + (len(skills_taught) * 15.0), 1)
 
         first_v = f_videos[0]
-        dept = first_v.department or "Engineering & Computing"
+        dept = first_v.department or "General"
         desig = first_v.faculty_designation or "Faculty Member"
         inst_affiliation = first_v.faculty_institution or resolved_inst_name
         latest_date = max((v.created_at for v in f_videos if v.created_at), default=None)
@@ -1849,9 +2309,7 @@ async def get_institution_faculty_video_contributions(
             )
         )
 
-    # Sort descending by value_score, then total_views
     faculty_contributions.sort(key=lambda f: (f.value_score, f.total_views, f.total_videos), reverse=True)
-
     for idx, f_contrib in enumerate(faculty_contributions, start=1):
         f_contrib.value_rank = idx
         if idx == 1:

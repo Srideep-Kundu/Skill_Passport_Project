@@ -37,9 +37,11 @@ function sourceIcon(type: string) {
 export function UnifiedCandidateProfile({
   token,
   refreshKey,
+  hideSummaryMetrics = false,
 }: {
   token: string;
   refreshKey: number;
+  hideSummaryMetrics?: boolean;
 }) {
   const [profile, setProfile] = useState<CandidateProfile | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -118,6 +120,11 @@ export function UnifiedCandidateProfile({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 font-mono text-xs">
+          {hideSummaryMetrics && (
+            <span className="border border-[#E5E1D8] bg-[#F7F5F0] px-3 py-1 rounded-full text-[#475569]">
+              Sources: {totalSources} Types
+            </span>
+          )}
           {profile.active_resume && (
             <span className="border border-[#E5E1D8] bg-[#F7F5F0] px-3 py-1 rounded-full text-[#475569]">
               Resume: {profile.active_resume.original_filename}
@@ -132,27 +139,29 @@ export function UnifiedCandidateProfile({
       </div>
 
       {/* Summary Metrics */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 font-mono">
-        <div className="border border-[#E5E1D8] bg-[#F7F5F0] p-4 rounded-[14px]">
-          <span className="text-[10px] uppercase tracking-wider text-[#64748B] font-semibold">Total Skills</span>
-          <p className="text-3xl font-normal text-[#111827] mt-1" style={{ fontFamily: "var(--font-display)" }}>{totalSkills}</p>
-        </div>
+      {!hideSummaryMetrics && (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 font-mono">
+          <div className="border border-[#E5E1D8] bg-[#F7F5F0] p-4 rounded-[14px]">
+            <span className="text-[10px] uppercase tracking-wider text-[#64748B] font-semibold">Total Skills</span>
+            <p className="text-3xl font-normal text-[#111827] mt-1" style={{ fontFamily: "var(--font-display)" }}>{totalSkills}</p>
+          </div>
 
-        <div className="border border-[#E5E1D8] bg-[#F7F5F0] p-4 rounded-[14px]">
-          <span className="text-[10px] uppercase tracking-wider text-[#64748B] font-semibold">Verified Skills</span>
-          <p className="text-3xl font-normal text-[#111827] mt-1" style={{ fontFamily: "var(--font-display)" }}>{verifiedSkills}</p>
-        </div>
+          <div className="border border-[#E5E1D8] bg-[#F7F5F0] p-4 rounded-[14px]">
+            <span className="text-[10px] uppercase tracking-wider text-[#64748B] font-semibold">Verified Skills</span>
+            <p className="text-3xl font-normal text-[#111827] mt-1" style={{ fontFamily: "var(--font-display)" }}>{verifiedSkills}</p>
+          </div>
 
-        <div className="border border-[#E5E1D8] bg-[#F7F5F0] p-4 rounded-[14px]">
-          <span className="text-[10px] uppercase tracking-wider text-[#64748B] font-semibold">Evidence Sources</span>
-          <p className="text-3xl font-normal text-[#111827] mt-1" style={{ fontFamily: "var(--font-display)" }}>{totalSources} Types</p>
-        </div>
+          <div className="border border-[#E5E1D8] bg-[#F7F5F0] p-4 rounded-[14px]">
+            <span className="text-[10px] uppercase tracking-wider text-[#64748B] font-semibold">Evidence Sources</span>
+            <p className="text-3xl font-normal text-[#111827] mt-1" style={{ fontFamily: "var(--font-display)" }}>{totalSources} Types</p>
+          </div>
 
-        <div className="border border-[#E5E1D8] bg-[#F7F5F0] p-4 rounded-[14px]">
-          <span className="text-[10px] uppercase tracking-wider text-[#64748B] font-semibold">Completeness</span>
-          <p className="text-3xl font-normal text-[#111827] mt-1" style={{ fontFamily: "var(--font-display)" }}>{completenessPercent}%</p>
+          <div className="border border-[#E5E1D8] bg-[#F7F5F0] p-4 rounded-[14px]">
+            <span className="text-[10px] uppercase tracking-wider text-[#64748B] font-semibold">Completeness</span>
+            <p className="text-3xl font-normal text-[#111827] mt-1" style={{ fontFamily: "var(--font-display)" }}>{completenessPercent}%</p>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Structured Skill Cards */}
       {profile.skills.length ? (

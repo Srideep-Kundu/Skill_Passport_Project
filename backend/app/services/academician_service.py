@@ -12,6 +12,7 @@ Full Phase 1 and Phase 2 Lifecycle Management:
 - Verifiable Outcomes, Completion Records, and History
 - Industry Review & Recruiter Collaboration
 """
+import asyncio
 import re
 import uuid
 from datetime import UTC, datetime
@@ -57,7 +58,6 @@ from app.schemas.contracts import (
     FacultyVideoCreate,
     FacultyVideoListResponse,
     FacultyVideoResponse,
-    FacultyVideoUpdate,
     WorkspaceDeliverableSubmit,
     WorkspaceDiscussionPostCreate,
     WorkspaceFeedbackSubmit,
@@ -309,14 +309,18 @@ async def _faculty_hub_signals(
         *(faculty.technical_skills or []),
     ]
 
-    institution = (
-        await session.scalars(
-            select(Institution).where(
-                func.lower(Institution.institution_name)
-                == faculty.institution_name.casefold()
+    institution: Institution | None = None
+    if faculty.institution_id is not None:
+        institution = await session.get(Institution, faculty.institution_id)
+    elif faculty.institution_name and faculty.institution_name.strip():
+        normalized_inst = " ".join(faculty.institution_name.split()).casefold()
+        institution = (
+            await session.scalars(
+                select(Institution).where(
+                    func.lower(func.trim(Institution.institution_name)) == normalized_inst
+                )
             )
-        )
-    ).first()
+        ).first()
     if institution is None:
         return faculty_expertise, [], []
 
@@ -1745,7 +1749,7 @@ async def list_faculty_videos_catalog(
     institution: str | None = None,
     search: str | None = None,
 ) -> FacultyVideoListResponse:
-    stmt = select(FacultyVideo).where(FacultyVideo.is_published == True)  # noqa: E712
+    stmt = select(FacultyVideo).where(FacultyVideo.is_published == True)
 
     if faculty_name and faculty_name.strip() and faculty_name.lower() != "all":
         stmt = stmt.where(FacultyVideo.faculty_name.ilike(f"%{faculty_name.strip()}%"))
@@ -1774,7 +1778,7 @@ async def list_faculty_videos_catalog(
     # Get distinct faculty names, subjects, and institutions for filtering
     faculty_names_stmt = (
         select(FacultyVideo.faculty_name)
-        .where(FacultyVideo.is_published == True)  # noqa: E712
+        .where(FacultyVideo.is_published == True)
         .distinct()
         .order_by(FacultyVideo.faculty_name)
     )
@@ -1782,7 +1786,7 @@ async def list_faculty_videos_catalog(
 
     subjects_stmt = (
         select(FacultyVideo.subject)
-        .where(FacultyVideo.is_published == True)  # noqa: E712
+        .where(FacultyVideo.is_published == True)
         .distinct()
         .order_by(FacultyVideo.subject)
     )
@@ -1790,7 +1794,7 @@ async def list_faculty_videos_catalog(
 
     institutions_stmt = (
         select(FacultyVideo.faculty_institution)
-        .where(FacultyVideo.is_published == True)  # noqa: E712
+        .where(FacultyVideo.is_published == True)
         .distinct()
         .order_by(FacultyVideo.faculty_institution)
     )
@@ -1839,8 +1843,7 @@ async def upload_faculty_video_file(
 
     safe_name = f"{uuid.uuid4().hex}_{Path(original_filename).name}"
     file_path = uploads_dir / safe_name
-    with open(file_path, "wb") as f:
-        f.write(file_bytes)
+    await asyncio.to_thread(file_path.write_bytes, file_bytes)
 
     video_url = f"/uploads/videos/{safe_name}"
 

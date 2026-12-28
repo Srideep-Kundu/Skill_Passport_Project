@@ -17,6 +17,9 @@ import { GoogleLogin } from "@react-oauth/google";
 import { ApiError, api } from "../api";
 import type { ForgotPasswordResponse } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
+import { useTheme } from "../theme/ThemeContext";
+import { getBrandLogoSrc } from "../components/BrandLogo";
+import { AuthPageLight } from "./AuthPageLight";
 
 type Mode = "login" | "register" | "forgot_password" | "reset_password";
 type RegistrationRole = "student" | "recruiter" | "academician" | "institution";
@@ -39,6 +42,7 @@ export interface AuthPageProps {
   initialRole?: RegistrationRole;
   initialResetToken?: string;
   onClose?: () => void;
+  onBusyChange?: (busy: boolean) => void;
 }
 
 const emailRegex = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
@@ -177,8 +181,10 @@ export function AuthPage({
   initialRole = "student",
   initialResetToken = "",
   onClose,
+  onBusyChange,
 }: AuthPageProps) {
   const { setSession } = useAuth();
+  const { isDarkMode } = useTheme();
   const [mode, setMode] = useState<Mode>(initialMode);
   const [role, setRole] = useState<RegistrationRole>(initialRole);
   const [error, setError] = useState<string | null>(null);
@@ -237,6 +243,10 @@ export function AuthPage({
       state: "",
     },
   });
+
+  const [isGitHubLoading, setIsGitHubLoading] = useState<boolean>(false);
+  const [isGitHubExchanging, setIsGitHubExchanging] = useState<boolean>(false);
+  const [showGitHubRoleModal, setShowGitHubRoleModal] = useState<boolean>(false);
 
   // URL query parameter auto-detection
   useEffect(() => {
@@ -458,10 +468,6 @@ export function AuthPage({
     }
   }
 
-  const [isGitHubLoading, setIsGitHubLoading] = useState<boolean>(false);
-  const [isGitHubExchanging, setIsGitHubExchanging] = useState<boolean>(false);
-  const [showGitHubRoleModal, setShowGitHubRoleModal] = useState<boolean>(false);
-
   async function triggerGitHubRedirect(targetRole: "student" | "recruiter") {
     setIsGitHubLoading(true);
     setError(null);
@@ -497,6 +503,23 @@ export function AuthPage({
     academicianForm.formState.isSubmitting ||
     institutionForm.formState.isSubmitting;
 
+  useEffect(() => {
+    onBusyChange?.(isSubmitting);
+  }, [isSubmitting, onBusyChange]);
+
+  if (!isDarkMode) {
+    return (
+      <AuthPageLight
+        isModal={isModal}
+        initialMode={initialMode}
+        initialRole={initialRole}
+        initialResetToken={initialResetToken}
+        onClose={onClose}
+        onBusyChange={onBusyChange}
+      />
+    );
+  }
+
   return (
     <div className={`relative w-full text-[#111827] font-['Inter',sans-serif] ${isModal ? "" : "min-h-screen py-12 px-6 flex items-center justify-center bg-[#F7F5F0]"}`}>
       {/* Modal Close Button */}
@@ -513,12 +536,18 @@ export function AuthPage({
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 sm:gap-12 items-start w-full max-w-5xl mx-auto">
         {/* Left Narrative Panel */}
-        <div className="lg:col-span-5 space-y-6">
+        <div
+          className={`lg:col-span-5 space-y-6 ${
+            isDarkMode ? "" : "auth-mesh-surface rounded-2xl p-6 sm:p-8 shadow-sm"
+          }`}
+        >
           <div className="flex items-center gap-3">
             <img
-              src="/branding/favicon.svg"
+              src={getBrandLogoSrc(isDarkMode)}
               alt="Lumina Intel Logo"
-              className="h-10 w-10 shrink-0 object-contain rounded-full border border-[#B08D57]/30 bg-white shadow-xs p-0.5"
+              className={`h-10 w-10 shrink-0 object-contain bg-transparent ${
+                isDarkMode ? "rounded-full border border-[#B08D57]/30 p-0.5 shadow-xs" : ""
+              }`}
             />
             <div className="font-mono text-[10px] uppercase tracking-widest text-[#B08D57] font-semibold flex items-center gap-2">
               <span className="h-1.5 w-1.5 rounded-full bg-[#B08D57]" />
@@ -572,8 +601,8 @@ export function AuthPage({
               }}
               className={`pb-3 px-4 font-mono text-xs uppercase tracking-wider transition-colors cursor-pointer ${
                 mode === "login"
-                  ? "text-[#111827] border-b-2 border-[#111827] font-semibold"
-                  : "text-[#64748B] hover:text-[#111827]"
+                  ? "text-[var(--text-primary)] border-b-2 border-[var(--accent)] font-semibold"
+                  : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
               }`}
             >
               Sign In
@@ -587,19 +616,19 @@ export function AuthPage({
               }}
               className={`pb-3 px-4 font-mono text-xs uppercase tracking-wider transition-colors cursor-pointer ${
                 mode === "register"
-                  ? "text-[#111827] border-b-2 border-[#111827] font-semibold"
-                  : "text-[#64748B] hover:text-[#111827]"
+                  ? "text-[var(--text-primary)] border-b-2 border-[var(--accent)] font-semibold"
+                  : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
               }`}
             >
               Create Account
             </button>
             {mode === "forgot_password" && (
-              <span className="pb-3 px-4 font-mono text-xs uppercase tracking-wider text-[#111827] border-b-2 border-[#111827] font-semibold">
+              <span className="pb-3 px-4 font-mono text-xs uppercase tracking-wider text-[var(--text-primary)] border-b-2 border-[var(--accent)] font-semibold">
                 Forgot Password
               </span>
             )}
             {mode === "reset_password" && (
-              <span className="pb-3 px-4 font-mono text-xs uppercase tracking-wider text-[#111827] border-b-2 border-[#111827] font-semibold">
+              <span className="pb-3 px-4 font-mono text-xs uppercase tracking-wider text-[var(--text-primary)] border-b-2 border-[var(--accent)] font-semibold">
                 Reset Password
               </span>
             )}
@@ -1321,8 +1350,8 @@ export function AuthPage({
                 <div className="absolute inset-0 flex items-center">
                   <div className="w-full border-t border-[#E5E1D8]" />
                 </div>
-                <div className="relative flex justify-center text-[10px] uppercase font-mono tracking-widest text-[#64748B]">
-                  <span className="bg-[#FFFFFF] px-3">Or continue with</span>
+                <div className="relative flex justify-center text-[10px] uppercase font-mono tracking-widest text-[var(--text-muted)]">
+                  <span className={`${isModal ? "bg-[var(--surface-elevated)]" : "bg-[var(--bg2)]"} px-3`}>Or continue with</span>
                 </div>
               </div>
 

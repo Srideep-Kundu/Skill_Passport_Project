@@ -125,43 +125,43 @@ export function EditorialPageHeader({
   const prefersReducedMotion = useReducedMotion();
 
   return (
-    <header className={`mb-8 w-full border-b border-[#E5E1D8] pb-6 ${className}`}>
+    <header className={`mb-8 w-full border-b border-[var(--border)] pb-6 ${className}`}>
       <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
         <div className="space-y-2">
           {(category || index) && (
-            <div className="text-[11px] font-mono uppercase tracking-widest text-[#B08D57] font-semibold flex items-center gap-2">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#B08D57]" />
+            <div className="text-[11px] font-mono uppercase tracking-widest text-[var(--accent-light)] font-semibold flex items-center gap-2">
+              <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent)]" />
               <span>{category} {index ? `/ ${index}` : ""}</span>
             </div>
           )}
           <h1
-            className="text-3xl sm:text-4xl md:text-5xl font-normal tracking-tight text-[#111827]"
+            className="text-3xl sm:text-4xl md:text-5xl font-normal tracking-tight text-[var(--text-primary)]"
             style={{ fontFamily: "var(--font-display)" }}
           >
             {title}
           </h1>
-          {/* Subtle Warm Gold Signature Line */}
+          {/* Subtle Accent Signature Line */}
           {!prefersReducedMotion ? (
             <motion.div
               initial={{ scaleX: 0 }}
               animate={{ scaleX: 1 }}
               transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1], delay: 0.1 }}
               style={{ originX: 0 }}
-              className="h-[1.5px] w-16 bg-[#B08D57]"
+              className="h-[1.5px] w-16 bg-[var(--accent)]"
             />
           ) : (
-            <div className="h-[1.5px] w-16 bg-[#B08D57]" />
+            <div className="h-[1.5px] w-16 bg-[var(--accent)]" />
           )}
           {subtitle && (
-            <p className="max-w-3xl text-sm leading-relaxed text-[#475569] pt-1">{subtitle}</p>
+            <p className="max-w-3xl text-sm leading-relaxed text-[var(--text-secondary)] pt-1">{subtitle}</p>
           )}
         </div>
 
         <div className="flex shrink-0 items-center gap-4">
           {lastUpdated && (
-            <div className="text-right font-mono text-[10px] uppercase tracking-wider text-[#64748B]">
+            <div className="text-right font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
               <div>Last Updated</div>
-              <div className="text-[#111827] font-medium">{lastUpdated}</div>
+              <div className="text-[var(--text-primary)] font-medium">{lastUpdated}</div>
             </div>
           )}
           {action}
@@ -181,18 +181,18 @@ export interface MetricReadoutProps {
 
 export function MetricReadout({ label, value, subtext, trend, className = "" }: MetricReadoutProps) {
   return (
-    <div className={`p-5 rounded-[16px] border border-[#E5E1D8] bg-[#FFFFFF] shadow-[0_8px_30px_rgba(17,24,39,0.04)] ${className}`}>
-      <div className="text-[11px] font-mono uppercase tracking-widest text-[#64748B] font-semibold">{label}</div>
+    <div className={`p-5 rounded-[12px] border border-[var(--border)] bg-[var(--surface)] transition-colors hover:bg-[var(--surface-hover)] ${className}`}>
+      <div className="text-[11px] font-mono uppercase tracking-widest text-[var(--text-muted)] font-semibold">{label}</div>
       <div
-        className="mt-2 text-3xl sm:text-4xl font-normal text-[#111827]"
+        className="mt-2 text-3xl sm:text-4xl font-normal text-[var(--text-primary)]"
         style={{ fontFamily: "var(--font-display)" }}
       >
         {value}
       </div>
       {(subtext || trend) && (
-        <div className="mt-2 flex items-center justify-between text-xs text-[#475569] font-sans">
+        <div className="mt-2 flex items-center justify-between text-xs text-[var(--text-secondary)] font-sans">
           {subtext && <span>{subtext}</span>}
-          {trend && <span className="font-mono text-[#B08D57] font-medium">{trend}</span>}
+          {trend && <span className="font-mono text-[var(--accent-light)] font-medium">{trend}</span>}
         </div>
       )}
     </div>
@@ -200,7 +200,7 @@ export function MetricReadout({ label, value, subtext, trend, className = "" }: 
 }
 
 export function SectionRule({ className = "" }: { className?: string }) {
-  return <div className={`my-8 h-px w-full bg-[#E5E1D8] ${className}`} />;
+  return <div className={`my-8 h-px w-full bg-[var(--border)] ${className}`} />;
 }
 
 export interface StatusTagProps {
@@ -217,17 +217,17 @@ export function StatusTag({ status, className = "" }: StatusTagProps) {
       case "active":
       case "ready":
       case "completed":
-        return "border-[rgba(79,111,90,0.25)] bg-[rgba(79,111,90,0.10)] text-[#4F6F5A]";
+        return "border-[var(--success)]/30 bg-[var(--success-bg)] text-[var(--success)]";
       case "partially_verified":
       case "in_progress":
       case "processing":
       case "extracting":
-        return "border-[rgba(166,124,58,0.25)] bg-[rgba(166,124,58,0.10)] text-[#A67C3A]";
+        return "border-[var(--warning)]/30 bg-[var(--warning-bg)] text-[var(--warning)]";
       case "failed":
       case "rejected":
-        return "border-[rgba(180,83,75,0.25)] bg-[rgba(180,83,75,0.10)] text-[#B4534B]";
+        return "border-[var(--error)]/30 bg-[var(--error-bg)] text-[var(--error)]";
       default:
-        return "border-[#E5E1D8] bg-[#EFEBE3] text-[#475569]";
+        return "border-[var(--border)] bg-[var(--surface-muted)] text-[var(--text-secondary)]";
     }
   };
 
@@ -300,7 +300,7 @@ export function EditorialCard({
 }: React.HTMLAttributes<HTMLDivElement>) {
   return (
     <div
-      className={`border border-[#E5E1D8] bg-[#FFFFFF] rounded-[16px] shadow-[0_8px_30px_rgba(17,24,39,0.04)] text-[#111827] ${className}`}
+      className={`border border-[var(--border)] bg-[var(--surface)] rounded-[12px] text-[var(--text-primary)] transition-colors ${className}`}
       {...props}
     >
       {children}
@@ -318,10 +318,10 @@ export function EditorialBadge({
   className?: string;
 }) {
   const variantStyles = {
-    default: "border border-[#E5E1D8] bg-[#F7F5F0] text-[#475569]",
-    gold: "border border-[#B08D57]/40 bg-[rgba(176,141,87,0.08)] text-[#B08D57] font-semibold",
-    success: "border border-[#86EFAC]/60 bg-[#DCFCE7] text-[#166534] font-semibold",
-    muted: "border border-[#E5E1D8] bg-[#FFFFFF] text-[#64748B]",
+    default: "border border-[var(--border)] bg-[var(--surface-muted)] text-[var(--text-secondary)]",
+    gold: "border border-[var(--border)] bg-[var(--accent-tint)] text-[var(--premium-text)] font-semibold",
+    success: "border border-[var(--success)]/30 bg-[var(--success-bg)] text-[var(--success)] font-semibold",
+    muted: "border border-[var(--border)] bg-transparent text-[var(--text-muted)]",
   }[variant];
 
   return (

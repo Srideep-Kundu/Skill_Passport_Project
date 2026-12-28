@@ -137,6 +137,7 @@ def _send_smtp_sync(
     msg.attach(MIMEText(plain_content, "plain", "utf-8"))
     msg.attach(MIMEText(html_content, "html", "utf-8"))
 
+    server: smtplib.SMTP
     if settings.smtp_use_ssl:
         server = smtplib.SMTP_SSL(settings.smtp_host, settings.smtp_port, timeout=10)
     else:
@@ -151,8 +152,8 @@ def _send_smtp_sync(
     finally:
         try:
             server.quit()
-        except Exception:
-            pass
+        except smtplib.SMTPException as exc:
+            logger.debug("smtp_quit_notice", extra={"error": type(exc).__name__})
 
 
 async def send_password_reset_email(

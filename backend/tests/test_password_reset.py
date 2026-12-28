@@ -4,9 +4,7 @@ import pytest_asyncio
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.core.db import Base, create_matching_view, get_session
-from app.core.security import create_password_reset_token, verify_password_reset_token
 from app.main import app
-from app.models import Student, Role
 
 
 @pytest_asyncio.fixture

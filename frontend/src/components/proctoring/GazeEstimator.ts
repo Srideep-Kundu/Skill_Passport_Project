@@ -70,7 +70,7 @@ export class GazeEstimator {
   public estimate(
     eyeMetrics: ExtractedEyeMetrics,
     headPose: { yaw: number; pitch: number; roll: number },
-    blendshapes?: any
+    blendshapes?: { categories?: Array<{ categoryName: string; score: number }> }
   ): EstimatedGazeResult {
     // If no eyes detected or confidence is too low
     if (!eyeMetrics.leftEye && !eyeMetrics.rightEye) {
@@ -108,7 +108,7 @@ export class GazeEstimator {
     let blendshapeGazeY = 0;
     if (blendshapes && blendshapes.categories) {
       const getScore = (name: string): number => {
-        const cat = blendshapes.categories.find((c: any) => c.categoryName === name);
+        const cat = blendshapes.categories?.find((c) => c.categoryName === name);
         return cat ? cat.score : 0;
       };
 
@@ -147,8 +147,8 @@ export class GazeEstimator {
     const isReadingSweep = xMax - xMin > 0.35 && Math.abs(headOffsetY) < 0.22;
 
     // 5. Determine Gaze State
-    let gazeState: GazeState = "CENTER";
-    let isLookingAway = false;
+    let gazeState: GazeState;
+    let isLookingAway: boolean;
     let reason = "Gaze centered on assessment screen";
 
     const absX = Math.abs(clampedX);

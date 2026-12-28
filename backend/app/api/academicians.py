@@ -39,7 +39,6 @@ from app.schemas.contracts import (
     FacultyVideoCreate,
     FacultyVideoResponse,
     InstitutionFacultyJobListResponse,
-    InstitutionFacultyJobResponse,
     TrainingOutcomeCreateRequest,
     TrainingProgramCreateRequest,
     TrainingProgramListResponse,
@@ -529,14 +528,14 @@ async def get_own_faculty_videos(
 async def upload_faculty_video(
     file: Annotated[UploadFile, File()],
     title: Annotated[str, Form()],
+    faculty: Annotated[Academician, Depends(require_role("academician"))],
+    session: Annotated[AsyncSession, Depends(get_session)],
     description: Annotated[str, Form()] = "",
     subject: Annotated[str, Form()] = "General",
     department: Annotated[str, Form()] = "",
     duration_minutes: Annotated[int, Form()] = 30,
     skills_covered: Annotated[str, Form()] = "",
     notes_markdown: Annotated[str | None, Form()] = None,
-    faculty: Annotated[Academician, Depends(require_role("academician"))] = None,
-    session: Annotated[AsyncSession, Depends(get_session)] = None,
 ) -> FacultyVideoResponse:
     if not file.filename:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "No file provided")

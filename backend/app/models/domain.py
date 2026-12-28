@@ -180,7 +180,12 @@ class Student(Timestamped, Base):
     password_hash: Mapped[str] = mapped_column(String(255))
     full_name: Mapped[str] = mapped_column(String(200))
     university: Mapped[str | None] = mapped_column(String(255))
+    department: Mapped[str | None] = mapped_column(String(120))
+    institution_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("institutions.id", ondelete="SET NULL"), index=True
+    )
     graduation_year: Mapped[int | None] = mapped_column(Integer)
+    profile_picture_url: Mapped[str | None] = mapped_column(String(512))
     github_username: Mapped[str | None] = mapped_column(String(39), unique=True, index=True)
     github_id: Mapped[str | None] = mapped_column(String(64), unique=True, index=True)
     career_goals: Mapped[dict[str, Any] | None] = mapped_column(Json)
@@ -207,7 +212,9 @@ class Recruiter(Timestamped, Base):
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     email: Mapped[str] = mapped_column(String(320), unique=True, index=True)
     password_hash: Mapped[str] = mapped_column(String(255))
+    full_name: Mapped[str | None] = mapped_column(String(200))
     company_name: Mapped[str] = mapped_column(String(255))
+    profile_picture_url: Mapped[str | None] = mapped_column(String(512))
     github_id: Mapped[str | None] = mapped_column(String(64), unique=True, index=True)
     preferred_locale: Mapped[str | None] = mapped_column(String(12))
     role = Role.recruiter.value
@@ -221,6 +228,9 @@ class Academician(Timestamped, Base):
     password_hash: Mapped[str] = mapped_column(String(255))
     full_name: Mapped[str] = mapped_column(String(200))
     institution_name: Mapped[str] = mapped_column(String(255))
+    institution_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("institutions.id", ondelete="SET NULL"), index=True
+    )
     department: Mapped[str] = mapped_column(String(120))
     designation: Mapped[str] = mapped_column(String(120))
     research_areas: Mapped[list[str]] = mapped_column(Json, default=list, nullable=False)
