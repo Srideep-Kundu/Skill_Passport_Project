@@ -659,7 +659,9 @@ _GITHUB_EMAILS_URL = "https://api.github.com/user/emails"
 
 
 @router.get("/github/login", response_model=GitHubOAuthURLResponse)
-async def github_login(role: Literal["student", "recruiter"] = "student") -> GitHubOAuthURLResponse:
+async def github_login(
+    role: Literal["student", "recruiter", "academician", "institution"] = "student",
+) -> GitHubOAuthURLResponse:
     """Return the GitHub authorization URL. The client redirects the browser to it."""
     settings = get_settings()
     if not settings.github_oauth_client_id:
@@ -681,9 +683,9 @@ async def github_exchange(
 ) -> TokenResponse:
     """Exchange a GitHub OAuth code for a Skill Passport JWT.
 
-    Creates a new student/recruiter account on first login.
-    Links subsequent logins by github_id. Protected attributes are never stored
-    from GitHub into matching inputs.
+    Creates a new student/recruiter/academician/institution account on first login.
+    Links existing accounts by github_id (when supported) or verified email.
+    Protected attributes are never stored from GitHub into matching inputs.
     """
     settings = get_settings()
     if not settings.github_oauth_client_id or not settings.github_oauth_client_secret:
@@ -737,12 +739,30 @@ async def github_exchange(
             )
 
     # --- Find or create account ---
+    normalized_email = gh_email.casefold()
+    existing_registry = await session.get(AccountEmail, normalized_email)
+    if existing_registry is not None:
+        role_value = (
+            existing_registry.role.value
+            if hasattr(existing_registry.role, "value")
+            else str(existing_registry.role)
+        )
+        resolved_role = cast(
+            Literal["student", "recruiter", "admin", "academician", "institution"],
+            role_value,
+        )
+        return TokenResponse(
+            access_token=create_access_token(existing_registry.account_id, resolved_role),
+            token_type="bearer",
+            role=resolved_role,
+        )
+
     if payload.role == "student":
         # Try by github_id first, then email
         result = await session.execute(select(Student).where(Student.github_id == gh_id))
         student_user = result.scalar_one_or_none()
         if student_user is None:
-            result = await session.execute(select(Student).where(Student.email == gh_email.casefold()))
+            result = await session.execute(select(Student).where(Student.email == normalized_email))
             student_user = result.scalar_one_or_none()
             if student_user is not None:
                 student_user.github_id = gh_id
@@ -751,7 +771,7 @@ async def github_exchange(
                 await session.commit()
         if student_user is None:
             student_user = Student(
-                email=gh_email.casefold(),
+                email=normalized_email,
                 password_hash=hash_password(secrets.token_urlsafe(32)),
                 full_name=gh_name,
                 github_id=gh_id,
@@ -771,11 +791,64 @@ async def github_exchange(
             token_type="bearer",
             role="student",
         )
+    elif payload.role == "academician":
+        acad_result = await session.execute(select(Academician).where(Academician.email == normalized_email))
+        acad_user = acad_result.scalar_one_or_none()
+        if acad_user is None:
+            acad_user = Academician(
+                email=normalized_email,
+                password_hash=hash_password(secrets.token_urlsafe(32)),
+                full_name=gh_name,
+                institution_name=payload.company_name or "Partner University",
+                department="Computer Science & Engineering",
+                designation="Assistant Professor",
+                research_areas=["Artificial Intelligence", "Distributed Systems"],
+            )
+            session.add(acad_user)
+            await session.flush()
+            session.add(AccountEmail(email=acad_user.email, account_id=acad_user.id, role=Role.academician))
+            try:
+                await session.commit()
+                await session.refresh(acad_user)
+            except IntegrityError:
+                await session.rollback()
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="account_already_exists")
+        return TokenResponse(
+            access_token=create_access_token(acad_user.id, Role.academician),
+            token_type="bearer",
+            role="academician",
+        )
+    elif payload.role == "institution":
+        inst_result = await session.execute(select(Institution).where(Institution.email == normalized_email))
+        inst_user = inst_result.scalar_one_or_none()
+        if inst_user is None:
+            inst_user = Institution(
+                email=normalized_email,
+                password_hash=hash_password(secrets.token_urlsafe(32)),
+                institution_name=payload.company_name or f"{gh_name} Institute",
+                institution_code=f"INST-{secrets.token_hex(3).upper()}",
+                state="Karnataka",
+                departments=["Computer Science", "Information Technology", "Electronics"],
+            )
+            session.add(inst_user)
+            await session.flush()
+            session.add(AccountEmail(email=inst_user.email, account_id=inst_user.id, role=Role.institution))
+            try:
+                await session.commit()
+                await session.refresh(inst_user)
+            except IntegrityError:
+                await session.rollback()
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="account_already_exists")
+        return TokenResponse(
+            access_token=create_access_token(inst_user.id, Role.institution),
+            token_type="bearer",
+            role="institution",
+        )
     else:  # recruiter
         rec_result = await session.execute(select(Recruiter).where(Recruiter.github_id == gh_id))
         recruiter_user: Recruiter | None = rec_result.scalar_one_or_none()
         if recruiter_user is None:
-            rec_email_res = await session.execute(select(Recruiter).where(Recruiter.email == gh_email.casefold()))
+            rec_email_res = await session.execute(select(Recruiter).where(Recruiter.email == normalized_email))
             recruiter_user = rec_email_res.scalar_one_or_none()
             if recruiter_user is not None:
                 recruiter_user.github_id = gh_id
@@ -783,7 +856,7 @@ async def github_exchange(
         if recruiter_user is None:
             company = payload.company_name or f"{gh_name}'s Company"
             recruiter_user = Recruiter(
-                email=gh_email.casefold(),
+                email=normalized_email,
                 password_hash=hash_password(secrets.token_urlsafe(32)),
                 company_name=company,
                 github_id=gh_id,

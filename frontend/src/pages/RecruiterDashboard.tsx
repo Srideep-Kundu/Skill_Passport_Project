@@ -9,7 +9,6 @@ import {
   Trash2,
   GitBranch,
   Target,
-  TrendingUp,
   Layers,
   ArrowUpRight,
 } from "lucide-react";
@@ -24,7 +23,8 @@ import {
   resolveRecruiterRoute,
   type RecruiterTab,
 } from "../navigation/recruiterNavigation";
-import { EditorialCard, EditorialButton, LiquidGlassButton } from "../components/ui/EditorialPrimitives";
+import { EditorialButton, LiquidGlassButton } from "../components/ui/EditorialPrimitives";
+import { LiquidEmberCanvas } from "../components/ui/LiquidEmberCanvas";
 
 const MatchExplanationPanel = lazy(async () => ({
   default: (await import("../components/MatchExplanationPanel")).MatchExplanationPanel,
@@ -55,6 +55,9 @@ const RecruiterAnalytics = lazy(async () => ({
 }));
 const RecruiterProjectAssessments = lazy(async () => ({
   default: (await import("../components/recruiter/RecruiterProjectAssessments")).RecruiterProjectAssessments,
+}));
+const RecruiterVerifiedAptitudePanel = lazy(async () => ({
+  default: (await import("../components/recruiter/RecruiterVerifiedAptitudePanel")).RecruiterVerifiedAptitudePanel,
 }));
 
 function TabLoadingFallback() {
@@ -240,7 +243,8 @@ export function RecruiterDashboard({
           style={{ transformOrigin: "50% 30vh" }}
           className="w-full relative space-y-8"
         >
-          {/* Header */}
+          {/* Header (Dark Mode or non-Overview tabs) */}
+          {(resolvedRoute !== "overview" || isLegacyPipelineView) && (
           <motion.header variants={prefersReducedMotion ? undefined : pageAssemblyItemVariants} className="space-y-1">
             <div className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-widest text-[#B08D57] font-semibold">
               <Briefcase className="h-3.5 w-3.5 text-[#B08D57]" />
@@ -263,237 +267,208 @@ export function RecruiterDashboard({
               />
             </p>
           </motion.header>
+          )}
 
           {error && <ErrorState message={error} onRetry={() => void loadInternships()} />}
 
-          {/* TAB 1: OVERVIEW */}
+          {/* TAB 1: OVERVIEW — LIGHT MODE REFERENCE DESIGN */}
           {resolvedRoute === "overview" && !isLegacyPipelineView && (
             <div className="space-y-8">
-              {/* Top KPI Metrics */}
-              <div className="grid gap-4 sm:grid-cols-4">
-                <EditorialCard className="p-5 space-y-1">
-                  <span className="font-mono text-[10px] uppercase text-[#64748B] tracking-wider block">
-                    Candidates Analyzed
-                  </span>
-                  <div className="text-3xl font-normal text-[#111827]" style={{ fontFamily: "var(--font-display)" }}>
+              <section className="grid grid-cols-1 lg:grid-cols-[1.25fr_auto_auto] gap-8 lg:gap-12 items-center pt-2 pb-4">
+                <div className="space-y-4">
+                  <h1
+                    className="text-[clamp(44px,5.2vw,74px)] font-normal leading-[0.96] tracking-[-0.06em] uppercase text-[#181818]"
+                    style={{ fontFamily: "var(--type)" }}
+                  >
+                    Recruiter
+                    <br />
+                    Dashboard
+                  </h1>
+                  <p className="text-[14.5px] text-[#536664] max-w-[440px]">
+                    Talent intelligence · Evidence-backed matching without demographic bias
+                  </p>
+                  <div className="flex flex-wrap items-center gap-3 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => onSelectTab?.("insights_talent_discovery")}
+                      className="lumina-liquid-pill overflow-hidden"
+                    >
+                      <LiquidEmberCanvas />
+                      <span className="relative z-10 inline-flex items-center gap-2">
+                        <Search className="h-4 w-4" aria-hidden="true" />
+                        <span>Discover talent</span>
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onSelectTab?.("talent_internship_management")}
+                      className="lumina-liquid-pill overflow-hidden"
+                    >
+                      <LiquidEmberCanvas />
+                      <span className="relative z-10 inline-flex items-center gap-2">
+                        <Briefcase className="h-4 w-4" aria-hidden="true" />
+                        <span>Manage internships</span>
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
+                <div
+                  className="lumina-big-gauge justify-self-center"
+                  style={{ ["--pct" as string]: 86 }}
+                  aria-label="Average skill match 86%"
+                >
+                  <div className="relative z-10 text-center">
+                    <div
+                      className="text-[clamp(48px,4.8vw,68px)] font-normal leading-none tracking-[-0.07em] text-[#181818] tabular-nums"
+                      style={{ fontFamily: "var(--type)" }}
+                    >
+                      86<span className="text-[0.45em] align-middle ml-0.5">%</span>
+                    </div>
+                    <div className="text-[12px] text-[#686866] leading-snug mt-2 max-w-[100px] mx-auto">
+                      Average skill match
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-row lg:flex-col gap-6 lg:gap-4 lg:min-w-[140px]">
+                  <div className="pb-3 lg:border-b lg:border-[#CDDED9]">
+                    <div className="text-[11.5px] text-[#686866]">Audited profiles</div>
+                    <div className="text-[28px] font-normal tracking-[-0.05em] text-[#181818] tabular-nums leading-tight">
+                      1,280
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[11.5px] text-[#686866]">Internship-ready</div>
+                    <div className="text-[28px] font-normal tracking-[-0.05em] text-[#181818] tabular-nums leading-tight">
+                      42
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              <div className="lumina-metric-strip grid-cols-2 lg:grid-cols-4">
+                <div>
+                  <div className="text-[12px] text-[#686866]">Candidates Analyzed</div>
+                  <div className="text-[42px] font-normal tracking-[-0.06em] text-[#181818] tabular-nums leading-[1.08] my-2">
                     1,280
                   </div>
-                  <span className="text-[11px] text-[#166534] font-mono">100% Audited Profiles</span>
-                </EditorialCard>
-
-                <EditorialCard className="p-5 space-y-1">
-                  <span className="font-mono text-[10px] uppercase text-[#64748B] tracking-wider block">
-                    Evidence Verified
-                  </span>
-                  <div className="text-3xl font-normal text-[#111827]" style={{ fontFamily: "var(--font-display)" }}>
+                  <div className="text-[11.5px] text-[#686866]">Audited profiles</div>
+                </div>
+                <div>
+                  <div className="text-[12px] text-[#686866]">Evidence Verified</div>
+                  <div className="text-[42px] font-normal tracking-[-0.06em] text-[#181818] tabular-nums leading-[1.08] my-2">
                     340
                   </div>
-                  <span className="text-[11px] text-[#166534] font-mono">Cryptographic Commits & Certs</span>
-                </EditorialCard>
-
-                <EditorialCard className="p-5 space-y-1">
-                  <span className="font-mono text-[10px] uppercase text-[#64748B] tracking-wider block">
-                    Average Skill Match
-                  </span>
-                  <div className="text-3xl font-normal text-[#111827]" style={{ fontFamily: "var(--font-display)" }}>
-                    86%
+                  <div className="text-[11.5px] text-[#686866]">Commits &amp; certificates</div>
+                </div>
+                <div>
+                  <div className="text-[12px] text-[#686866]">Average Skill Match</div>
+                  <div className="text-[42px] font-normal tracking-[-0.06em] text-[#181818] tabular-nums leading-[1.08] my-2">
+                    86<span className="text-[22px] ml-0.5">%</span>
                   </div>
-                  <span className="text-[11px] text-[#B08D57] font-mono">Deterministic Fit Score</span>
-                </EditorialCard>
-
-                <EditorialCard className="p-5 space-y-1">
-                  <span className="font-mono text-[10px] uppercase text-[#64748B] tracking-wider block">
-                    Internship-Ready
-                  </span>
-                  <div className="text-3xl font-normal text-[#166534]" style={{ fontFamily: "var(--font-display)" }}>
+                  <div className="text-[11.5px] text-[#686866]">Deterministic fit score</div>
+                </div>
+                <div>
+                  <div className="text-[12px] text-[#686866]">Internship-Ready</div>
+                  <div className="text-[42px] font-normal tracking-[-0.06em] text-[#181818] tabular-nums leading-[1.08] my-2">
                     42
                   </div>
-                  <span className="text-[11px] text-[#166534] font-mono">Immediate Onboarding</span>
-                </EditorialCard>
+                  <div className="text-[11.5px] text-[#686866]">Ready for review</div>
+                </div>
               </div>
 
-              {/* Quick Feature Navigation Cards */}
-              <div className="grid gap-4 sm:grid-cols-4">
-                <button
-                  type="button"
-                  onClick={() => onSelectTab && onSelectTab("insights_evidence_graph")}
-                  className="p-5 rounded-2xl border border-[#E5E1D8] bg-[#FFFFFF] hover:border-[#B08D57] transition-all text-left group cursor-pointer shadow-xs"
-                >
-                  <GitBranch className="h-5 w-5 text-[#B08D57] mb-2 group-hover:scale-110 transition-transform" />
-                  <h3 className="text-sm font-bold text-[#111827] flex items-center justify-between">
-                    <span>Evidence Graph</span>
-                    <ArrowUpRight className="h-3.5 w-3.5 text-[#64748B] group-hover:text-[#B08D57]" />
-                  </h3>
-                  <p className="text-xs text-[#64748B] mt-1">Audit multi-source proofs</p>
-                </button>
+              <div className="grid grid-cols-1 lg:grid-cols-[1.1fr_1fr] gap-5">
+                <div className="lumina-ref-card p-6 sm:p-7 space-y-5">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-[20px] font-normal tracking-[-0.03em] text-[#181818]">
+                      Recent candidate matches
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => onSelectTab?.("insights_explainable_matching")}
+                      className="rounded-full bg-[#E1EEEA] hover:bg-[#D7E9E4] px-4 py-1.5 text-[12px] text-[#181818] border-0 cursor-pointer transition-colors"
+                    >
+                      View matches →
+                    </button>
+                  </div>
+                  <div className="space-y-4">
+                    {[
+                      { initials: "MR", name: "Maya Rivera", sub: "Backend & Systems · Harbor Poly", pct: 92 },
+                      { initials: "RS", name: "Rahul Sharma", sub: "Concurrency · IIIT Hyderabad", pct: 86 },
+                      { initials: "AS", name: "Aarav Singh", sub: "AI / ML · NIT Trichy", pct: 81 },
+                    ].map((cand) => (
+                      <div key={cand.initials} className="flex items-center justify-between gap-4">
+                        <div className="flex items-center gap-3.5 min-w-0">
+                          <div className="h-10 w-10 rounded-full bg-[#E1EEEA] text-[#181818] flex items-center justify-center text-[12px] font-medium shrink-0">
+                            {cand.initials}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-[16px] font-normal text-[#181818] truncate">{cand.name}</div>
+                            <div className="text-[12px] text-[#686866] truncate">{cand.sub}</div>
+                          </div>
+                        </div>
+                        <div className="lumina-mini-score" style={{ ["--pct" as string]: cand.pct }}>
+                          <span className="relative z-10 text-[19px] font-normal tracking-[-0.05em] text-[#181818] tabular-nums">
+                            {cand.pct}<span className="text-[10px]">%</span>
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
 
-                <button
-                  type="button"
-                  onClick={() => onSelectTab && onSelectTab("insights_talent_discovery")}
-                  className="p-5 rounded-2xl border border-[#E5E1D8] bg-[#FFFFFF] hover:border-[#B08D57] transition-all text-left group cursor-pointer shadow-xs"
-                >
-                  <Search className="h-5 w-5 text-[#B08D57] mb-2 group-hover:scale-110 transition-transform" />
-                  <h3 className="text-sm font-bold text-[#111827] flex items-center justify-between">
-                    <span>Talent Discovery</span>
-                    <ArrowUpRight className="h-3.5 w-3.5 text-[#64748B] group-hover:text-[#B08D57]" />
-                  </h3>
-                  <p className="text-xs text-[#64748B] mt-1">Search verified student pools</p>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => onSelectTab && onSelectTab("insights_explainable_matching")}
-                  className="p-5 rounded-2xl border border-[#E5E1D8] bg-[#FFFFFF] hover:border-[#B08D57] transition-all text-left group cursor-pointer shadow-xs"
-                >
-                  <Target className="h-5 w-5 text-[#B08D57] mb-2 group-hover:scale-110 transition-transform" />
-                  <h3 className="text-sm font-bold text-[#111827] flex items-center justify-between">
-                    <span>Explainable Matching</span>
-                    <ArrowUpRight className="h-3.5 w-3.5 text-[#64748B] group-hover:text-[#B08D57]" />
-                  </h3>
-                  <p className="text-xs text-[#64748B] mt-1">Understand why candidates rank</p>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => onSelectTab && onSelectTab("talent_project_assessment")}
-                  className="p-5 rounded-2xl border border-[#E5E1D8] bg-[#FFFFFF] hover:border-[#B08D57] transition-all text-left group cursor-pointer shadow-xs"
-                >
-                  <Layers className="h-5 w-5 text-[#B08D57] mb-2 group-hover:scale-110 transition-transform" />
-                  <h3 className="text-sm font-bold text-[#111827] flex items-center justify-between">
-                    <span>Project Assessment</span>
-                    <ArrowUpRight className="h-3.5 w-3.5 text-[#64748B] group-hover:text-[#B08D57]" />
-                  </h3>
-                  <p className="text-xs text-[#64748B] mt-1">Evaluate candidate repositories</p>
-                </button>
+                <div className="lumina-ref-card p-6 sm:p-7 space-y-5">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-[20px] font-normal tracking-[-0.03em] text-[#181818]">
+                      Skill demand trends
+                    </h2>
+                    <span className="text-[12px] text-[#686866]">Supply ratio</span>
+                  </div>
+                  <div className="space-y-4">
+                    {[
+                      { name: "Python (AsyncIO / FastAPI)", ratio: "4.6×", pct: 85 },
+                      { name: "PostgreSQL & pgvector", ratio: "4.5×", pct: 75 },
+                      { name: "PyTorch & Transformers", ratio: "6.0×", pct: 65 },
+                    ].map((skill) => (
+                      <div key={skill.name} className="space-y-1.5">
+                        <div className="flex items-center justify-between text-[13px] text-[#181818]">
+                          <span>{skill.name}</span>
+                          <span className="text-[12px] text-[#686866] tabular-nums">{skill.ratio}</span>
+                        </div>
+                        <div className="h-2 w-full rounded-full bg-[#E9F3F0] overflow-hidden">
+                          <div
+                            className="h-full rounded-full bg-gradient-to-r from-[#73D9CF] via-[#2DA69A] to-[#036873]"
+                            style={{ width: `${skill.pct}%` }}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
               </div>
 
-              {/* Sections: Recent Candidate Matches & Skill Demand Trends */}
-              <div className="grid gap-6 lg:grid-cols-[1.2fr_1fr]">
-                {/* Recent Candidate Matches Preview */}
-                <EditorialCard className="p-6 space-y-4">
-                  <div className="flex items-center justify-between border-b border-[#E5E1D8] pb-3">
-                    <h3
-                      className="text-lg font-normal text-[#111827] flex items-center gap-2"
-                      style={{ fontFamily: "var(--font-display)" }}
-                    >
-                      <Target className="h-4 w-4 text-[#B08D57]" />
-                      <span>Recent Candidate Matches</span>
-                    </h3>
-                    <span className="font-mono text-xs text-[#64748B]">Top Fit Profiles</span>
-                  </div>
-
-                  <div className="space-y-3">
-                    <div className="p-4 rounded-xl border border-[#E5E1D8] bg-[#F7F5F0] flex items-center justify-between">
-                      <div className="flex items-center gap-3">
-                        <div className="h-9 w-9 rounded-full bg-[#111827] text-white flex items-center justify-center font-mono text-xs font-bold shrink-0">
-                          MR
-                        </div>
-                        <div>
-                          <h4 className="text-xs font-bold text-[#111827]">Maya Rivera</h4>
-                          <p className="text-[11px] text-[#64748B]">Backend & Systems Intern · Harbor Poly</p>
-                        </div>
-                      </div>
-                      <div className="font-mono text-right">
-                        <strong className="text-base text-[#166534]">92%</strong>
-                        <span className="text-[10px] text-[#64748B] block">Match Fit</span>
-                      </div>
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                {[
+                  { tab: "insights_evidence_graph" as const, icon: GitBranch, title: "Evidence graph", desc: "Audit multi-source proofs" },
+                  { tab: "insights_talent_discovery" as const, icon: Search, title: "Talent discovery", desc: "Search verified student pools" },
+                  { tab: "insights_explainable_matching" as const, icon: Target, title: "Candidate comparison", desc: "Understand why candidates rank" },
+                  { tab: "talent_project_assessment" as const, icon: Layers, title: "Skill intelligence", desc: "Evaluate candidate repositories" },
+                ].map((item) => (
+                  <button
+                    key={item.title}
+                    type="button"
+                    onClick={() => onSelectTab?.(item.tab)}
+                    className="lumina-ref-card p-5 text-left hover:border-[#2DA69A] transition-colors cursor-pointer group"
+                  >
+                    <item.icon className="h-5 w-5 text-[#036873] mb-3 group-hover:scale-105 transition-transform" />
+                    <div className="text-[16px] font-normal text-[#181818] flex items-center justify-between">
+                      <span>{item.title}</span>
+                      <ArrowUpRight className="h-4 w-4 text-[#686866] group-hover:text-[#036873]" />
                     </div>
-
-                    <div className="p-4 rounded-xl border border-[#E5E1D8] bg-[#F7F5F0] flex items-center justify-between">
-                      <div className="flex items-center gap-3">
-                        <div className="h-9 w-9 rounded-full bg-[#111827] text-white flex items-center justify-center font-mono text-xs font-bold shrink-0">
-                          RS
-                        </div>
-                        <div>
-                          <h4 className="text-xs font-bold text-[#111827]">Rahul Sharma</h4>
-                          <p className="text-[11px] text-[#64748B]">Backend Concurrency · IIIT Hyderabad</p>
-                        </div>
-                      </div>
-                      <div className="font-mono text-right">
-                        <strong className="text-base text-[#166534]">86%</strong>
-                        <span className="text-[10px] text-[#64748B] block">Match Fit</span>
-                      </div>
-                    </div>
-
-                    <div className="p-4 rounded-xl border border-[#E5E1D8] bg-[#F7F5F0] flex items-center justify-between">
-                      <div className="flex items-center gap-3">
-                        <div className="h-9 w-9 rounded-full bg-[#111827] text-white flex items-center justify-center font-mono text-xs font-bold shrink-0">
-                          AS
-                        </div>
-                        <div>
-                          <h4 className="text-xs font-bold text-[#111827]">Aarav Singh</h4>
-                          <p className="text-[11px] text-[#64748B]">AI / ML Neural Networks · NIT Trichy</p>
-                        </div>
-                      </div>
-                      <div className="font-mono text-right">
-                        <strong className="text-base text-[#166534]">81%</strong>
-                        <span className="text-[10px] text-[#64748B] block">Match Fit</span>
-                      </div>
-                    </div>
-                  </div>
-                </EditorialCard>
-
-                {/* Skill Demand Trends & Upcoming Hiring */}
-                <EditorialCard className="p-6 space-y-4">
-                  <div className="flex items-center justify-between border-b border-[#E5E1D8] pb-3">
-                    <h3
-                      className="text-lg font-normal text-[#111827] flex items-center gap-2"
-                      style={{ fontFamily: "var(--font-display)" }}
-                    >
-                      <TrendingUp className="h-4 w-4 text-[#B08D57]" />
-                      <span>Skill Demand Trends</span>
-                    </h3>
-                    <span className="font-mono text-xs text-[#166534] bg-[#DCFCE7] px-2 py-0.5 rounded-full font-bold">
-                      Live Velocity
-                    </span>
-                  </div>
-
-                  <div className="space-y-3">
-                    <div className="space-y-1">
-                      <div className="flex justify-between text-xs font-bold text-[#111827]">
-                        <span>Python (AsyncIO / FastAPI)</span>
-                        <span className="font-mono text-[#166534]">4.6x Supply</span>
-                      </div>
-                      <div className="h-2 rounded-full bg-[#F7F5F0] overflow-hidden border border-[#E5E1D8]">
-                        <div className="h-full bg-[#B08D57] rounded-full w-[85%]" />
-                      </div>
-                    </div>
-
-                    <div className="space-y-1">
-                      <div className="flex justify-between text-xs font-bold text-[#111827]">
-                        <span>PostgreSQL & pgvector</span>
-                        <span className="font-mono text-[#166534]">4.5x Supply</span>
-                      </div>
-                      <div className="h-2 rounded-full bg-[#F7F5F0] overflow-hidden border border-[#E5E1D8]">
-                        <div className="h-full bg-[#B08D57] rounded-full w-[75%]" />
-                      </div>
-                    </div>
-
-                    <div className="space-y-1">
-                      <div className="flex justify-between text-xs font-bold text-[#111827]">
-                        <span>PyTorch & Transformers</span>
-                        <span className="font-mono text-[#166534]">6.0x Supply</span>
-                      </div>
-                      <div className="h-2 rounded-full bg-[#F7F5F0] overflow-hidden border border-[#E5E1D8]">
-                        <div className="h-full bg-[#B08D57] rounded-full w-[65%]" />
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="p-3.5 rounded-xl border border-[#B08D57]/30 bg-[rgba(176,141,87,0.08)] flex items-center justify-between mt-4">
-                    <div className="text-xs">
-                      <strong className="text-[#111827] block">Upcoming Hiring Needs</strong>
-                      <span className="text-[#64748B]">3 active postings accepting applications</span>
-                    </div>
-                    <EditorialButton
-                      onClick={() => onSelectTab && onSelectTab("talent_internship_management")}
-                      variant="secondary"
-                      size="sm"
-                    >
-                      Manage Roles
-                    </EditorialButton>
-                  </div>
-                </EditorialCard>
+                    <p className="text-[12.5px] text-[#686866] mt-1">{item.desc}</p>
+                  </button>
+                ))}
               </div>
             </div>
           )}
@@ -508,41 +483,56 @@ export function RecruiterDashboard({
           {/* INSIGHTS -> EVIDENCE GRAPH */}
           {resolvedRoute === "insights_evidence_graph" && (
             <Suspense fallback={<TabLoadingFallback />}>
-              <RecruiterEvidenceGraph />
+              <div className="space-y-6">
+                <RecruiterEvidenceGraph />
+                <RecruiterVerifiedAptitudePanel token={token} />
+              </div>
             </Suspense>
           )}
 
           {/* INSIGHTS -> TALENT DISCOVERY */}
           {resolvedRoute === "insights_talent_discovery" && (
             <Suspense fallback={<TabLoadingFallback />}>
-              <RecruiterTalentDiscovery />
+              <div className="space-y-6">
+                <RecruiterTalentDiscovery />
+                <RecruiterVerifiedAptitudePanel token={token} />
+              </div>
             </Suspense>
           )}
 
           {/* INSIGHTS -> EXPLAINABLE MATCHING */}
           {resolvedRoute === "insights_explainable_matching" && (
             <Suspense fallback={<TabLoadingFallback />}>
-              <RecruiterExplainableMatches
-                internships={internships}
-                selectedInternship={selected}
-                onSelectInternship={(int) => void selectInternship(int)}
-                liveMatches={matches}
-                onViewLiveExplanation={(match) => void showExplanation(match)}
-              />
+              <div className="space-y-6">
+                <RecruiterExplainableMatches
+                  internships={internships}
+                  selectedInternship={selected}
+                  onSelectInternship={(int) => void selectInternship(int)}
+                  liveMatches={matches}
+                  onViewLiveExplanation={(match) => void showExplanation(match)}
+                />
+                <RecruiterVerifiedAptitudePanel token={token} />
+              </div>
             </Suspense>
           )}
 
           {/* INSIGHTS -> CANDIDATE COMPARISON */}
           {resolvedRoute === "insights_candidate_comparison" && (
             <Suspense fallback={<TabLoadingFallback />}>
-              <RecruiterCandidateComparison />
+              <div className="space-y-6">
+                <RecruiterCandidateComparison />
+                <RecruiterVerifiedAptitudePanel token={token} />
+              </div>
             </Suspense>
           )}
 
           {/* INSIGHTS -> SKILL INTELLIGENCE */}
           {resolvedRoute === "insights_skill_intelligence" && (
             <Suspense fallback={<TabLoadingFallback />}>
-              <RecruiterSkillIntelligence />
+              <div className="space-y-6">
+                <RecruiterSkillIntelligence />
+                <RecruiterVerifiedAptitudePanel token={token} />
+              </div>
             </Suspense>
           )}
 

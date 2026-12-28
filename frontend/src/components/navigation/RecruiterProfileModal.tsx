@@ -20,6 +20,7 @@ import {
   type RecruiterAnalyticsOverview,
 } from "../../api";
 import { LanguageSelector } from "../../localization/LanguageSelector";
+import { LightAppearanceSettings } from "../LightAppearanceSettings";
 import {
   getRecruiterInitials,
   RECRUITER_PROFILE_MENU_ITEMS,
@@ -564,6 +565,7 @@ export function RecruiterProfileModal({
                           Switch to {isDarkMode ? "Light" : "Dark"} Mode
                         </EditorialButton>
                       </div>
+                      <LightAppearanceSettings />
                     </section>
                   </div>
                 )}

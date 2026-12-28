@@ -35,9 +35,11 @@ import { useTheme } from "../../theme/ThemeContext";
 import { AutomationPreferences } from "../AutomationPreferences";
 import { DigiLockerVerification } from "../DigiLockerVerification";
 import { SocialPrivacySettingsPanel } from "../social/SocialPrivacySettingsPanel";
+import { LightAppearanceSettings } from "../LightAppearanceSettings";
 import { SkillBadge } from "../SkillBadge";
 import { EditorialButton, LiquidGlassButton } from "../ui/EditorialPrimitives";
 import { SecondaryNavigationBar } from "./SecondaryNavigationBar";
+import { useSlidingNav } from "./useSlidingNav";
 
 const ResumeIntelligence = lazy(async () => ({
   default: (await import("../ResumeIntelligence")).ResumeIntelligence,
@@ -97,6 +99,11 @@ export function StudentProfileModal({
   const { isDarkMode, toggleTheme } = useTheme();
   const prefersReduced = useReducedMotion();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const { navRef: profileNavRef, sliderRef: profileSliderRef } = useSlidingNav(
+    section,
+    open,
+    "profile-modal-sections"
+  );
 
   const [avatarLoadError, setAvatarLoadError] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
@@ -339,43 +346,44 @@ export function StudentProfileModal({
           exit={prefersReduced ? { opacity: 1 } : { opacity: 0 }}
           transition={{ duration: 0.18, ease: "easeOut" }}
           onClick={onClose}
-          className="fixed inset-0 z-[9995] flex items-center justify-center p-3 sm:p-6 bg-black/45"
-          style={{ backdropFilter: "blur(4px)", WebkitBackdropFilter: "blur(4px)" }}
+          style={{
+            backdropFilter: "blur(8px)",
+            WebkitBackdropFilter: "blur(8px)",
+          }}
+          className="fixed inset-0 z-[9995] flex items-center justify-center p-3 sm:p-6 porcelain-modal-backdrop"
         >
           <motion.div
             role="dialog"
             aria-modal="true"
             aria-label="Student profile workspace"
-            initial={prefersReduced ? { opacity: 1 } : { opacity: 0, scale: 0.97, y: 10 }}
+            initial={prefersReduced ? { opacity: 1 } : { opacity: 0, scale: 0.96, y: 12 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={prefersReduced ? { opacity: 1 } : { opacity: 0, scale: 0.97, y: 10 }}
-            transition={{ duration: 0.2, ease: "easeOut" }}
+            exit={prefersReduced ? { opacity: 1 } : { opacity: 0, scale: 0.96, y: 8 }}
+            transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
             onClick={(e) => e.stopPropagation()}
-            className="lumina-glass-modal relative w-[95vw] md:w-[75vw] h-[88vh] md:h-[75vh] rounded-2xl overflow-hidden flex flex-col md:flex-row text-[var(--text-primary)] font-sans"
+            style={{
+              backdropFilter: isDarkMode ? "blur(28px) saturate(130%)" : "blur(24px) saturate(120%)",
+              WebkitBackdropFilter: isDarkMode ? "blur(28px) saturate(130%)" : "blur(24px) saturate(120%)",
+            }}
+            className="lumina-glass-modal relative overflow-hidden flex flex-col md:flex-row text-[var(--text-primary)] font-sans porcelain-profile-modal"
           >
             {/* Top-Right Close Button */}
             <button
               type="button"
               onClick={onClose}
               aria-label="Close profile modal"
-              className="absolute top-3.5 right-3.5 z-20 inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface-elevated)]/80 text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--accent-light)] transition-colors cursor-pointer"
+              className="absolute z-20 inline-flex items-center justify-center cursor-pointer porcelain-close-btn top-5 right-6"
             >
-              <X className="h-4 w-4" aria-hidden="true" />
+              <X className="h-5 w-5" aria-hidden="true" />
             </button>
 
             {/* Left Column — 30% (Fixed) */}
-            <aside className="w-full md:w-[30%] md:min-w-[235px] md:max-w-[340px] shrink-0 border-b md:border-b-0 md:border-r border-[var(--border)] p-5 sm:p-6 flex flex-col justify-between gap-4 bg-transparent">
-              <div className="space-y-5">
+            <aside className="w-full md:w-[30%] md:min-w-[235px] md:max-w-[340px] shrink-0 border-b md:border-b-0 md:border-r p-5 sm:p-7 flex flex-col justify-between gap-4 porcelain-sidebar">
+              <div className="space-y-6">
                 {/* Avatar + Identity */}
-                <div className="flex md:flex-col items-center md:items-center gap-4 md:gap-3 text-left md:text-center pt-1">
+                <div className="flex md:flex-col items-center gap-4 md:gap-3 text-left md:text-center pt-1">
                   <div className="relative shrink-0">
-                    <div
-                      className={`h-16 w-16 md:h-20 md:w-20 rounded-full border-2 overflow-hidden flex items-center justify-center text-lg md:text-xl font-bold tracking-wider ${
-                        isDarkMode
-                          ? "border-[#A66B46] bg-[#100905] text-[#E8E6E3]"
-                          : "border-[#955025]/60 bg-[#F7F0E9] text-[#2B1A14]"
-                      }`}
-                    >
+                    <div className="overflow-hidden flex items-center justify-center tracking-wider porcelain-avatar">
                       {resolvedAvatarUrl ? (
                         <img
                           src={resolvedAvatarUrl}
@@ -403,31 +411,27 @@ export function StudentProfileModal({
                       onClick={() => fileInputRef.current?.click()}
                       aria-label="Change profile picture"
                       title="Change profile picture"
-                      className={`absolute -bottom-0.5 -right-0.5 h-7 w-7 rounded-full border flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50 ${
-                        isDarkMode
-                          ? "border-[#63331C] bg-[#100905] text-[#E8E6E3] hover:bg-[#24150D]"
-                          : "border-[#955025]/50 bg-[#FFFFFF] text-[#955025] hover:bg-[#F7F0E9]"
-                      }`}
+                      className="absolute -bottom-0.5 -right-0.5 flex items-center justify-center cursor-pointer disabled:opacity-50 porcelain-camera-btn"
                     >
-                      <Camera className="h-3.5 w-3.5" aria-hidden="true" />
+                      <Camera className="h-4 w-4" aria-hidden="true" />
                     </button>
                   </div>
 
-                  <div className="min-w-0 flex-1 md:w-full space-y-0.5">
+                  <div className="min-w-0 flex-1 md:w-full space-y-1">
                     <h2
-                      className="text-lg font-semibold text-[var(--text-primary)] truncate"
+                      className="text-lg md:text-[21px] truncate font-medium text-[#171917] porcelain-user-name"
                       title={displayName}
                     >
                       {displayName}
                     </h2>
                     <p
-                      className="text-xs text-[var(--text-secondary)] truncate"
+                      className="text-xs truncate text-[#4B5756] porcelain-user-email"
                       title={email}
                     >
                       {email}
                     </p>
-                    <div className="pt-1 flex items-center md:justify-center gap-2 flex-wrap">
-                      <span className="font-mono text-[10px] uppercase tracking-widest px-2 py-0.5 rounded-full border border-[var(--border)] text-[var(--accent-light)] font-semibold">
+                    <div className="pt-1.5 flex items-center md:justify-center gap-2 flex-wrap">
+                      <span className="porcelain-role-badge uppercase">
                         {role}
                       </span>
                       {resolvedAvatarUrl && (
@@ -446,11 +450,13 @@ export function StudentProfileModal({
                   </div>
                 </div>
 
-                {/* Vertical Section Navigation */}
+                {/* Vertical Section Navigation (shared sliding pill in BOTH Light & Dark) */}
                 <nav
+                  ref={profileNavRef}
                   aria-label="Profile modal sections"
-                  className="grid grid-cols-2 md:grid-cols-1 gap-1.5 pt-2 border-t border-[var(--border)]"
+                  className="grid grid-cols-2 md:grid-cols-1 gap-1.5 pt-4 border-t porcelain-nav border-[#DFE8E5]"
                 >
+                  <span ref={profileSliderRef} className="porcelain-nav-slider" aria-hidden="true" />
                   {STUDENT_PROFILE_MENU_ITEMS.map((item) => {
                     const Icon = SECTION_ICONS[item.id];
                     const isActive = section === item.id;
@@ -460,20 +466,9 @@ export function StudentProfileModal({
                         type="button"
                         onClick={() => onSelectSection(item.id)}
                         aria-current={isActive ? "page" : undefined}
-                        className={`w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs sm:text-[13px] font-medium text-left transition-colors cursor-pointer border ${
-                          isActive
-                            ? isDarkMode
-                              ? "border-[#A66B46] bg-[#63331C]/35 text-[#E8E6E3] font-semibold"
-                              : "border-[#955025] bg-[#955025]/15 text-[#2B1A14] font-semibold"
-                            : "border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)]"
-                        }`}
+                        className="w-full flex items-center gap-3 text-left cursor-pointer"
                       >
-                        <Icon
-                          className={`h-4 w-4 shrink-0 ${
-                            isActive ? "text-[var(--accent-light)]" : "text-[var(--text-muted)]"
-                          }`}
-                          aria-hidden="true"
-                        />
+                        <Icon className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
                         <span>{item.label}</span>
                       </button>
                     );
@@ -482,20 +477,16 @@ export function StudentProfileModal({
               </div>
 
               {/* Separate Sign Out at Bottom */}
-              <div className="pt-3 border-t border-[var(--border)]">
+              <div className="pt-4 border-t border-[#DFE8E5] porcelain-divider-top">
                 <button
                   type="button"
                   onClick={() => {
                     onClose();
                     onSignOut();
                   }}
-                  className={`w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-left transition-colors cursor-pointer ${
-                    isDarkMode
-                      ? "text-[#F87171] hover:bg-[#F87171]/10"
-                      : "text-[#B91C1C] hover:bg-[#B91C1C]/10"
-                  }`}
+                  className="porcelain-signout-btn w-full flex items-center gap-3 text-[14px] font-medium text-left cursor-pointer"
                 >
-                  <LogOut className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <LogOut className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
                   <span>{signOutLabel}</span>
                 </button>
               </div>
@@ -503,12 +494,12 @@ export function StudentProfileModal({
 
             {/* Right Column — 70% (Independently Scrollable) */}
             <div className="w-full md:w-[70%] flex-1 min-w-0 flex flex-col overflow-hidden">
-              <div className="px-5 sm:px-7 py-4 pr-14 border-b border-[var(--border)] shrink-0">
-                <div className="font-mono text-[10px] uppercase tracking-widest text-[var(--accent-light)] font-semibold">
+              <div className="px-6 sm:px-9 py-5 pr-20 shrink-0 porcelain-panel-header">
+                <div className="font-mono text-[10.5px] uppercase font-semibold porcelain-panel-eyebrow">
                   {activeSectionMeta.category}
                 </div>
                 <h2
-                  className="text-xl sm:text-2xl font-normal text-[var(--text-primary)] mt-0.5"
+                  className="porcelain-panel-title mt-1"
                   style={{ fontFamily: "var(--font-display)" }}
                 >
                   {activeSectionMeta.label}
@@ -516,7 +507,7 @@ export function StudentProfileModal({
               </div>
 
               {section === "profile_evidence" && (
-                <div className="shrink-0">
+                <div className="shrink-0 pt-2">
                   <SecondaryNavigationBar
                     tabs={EVIDENCE_SUB_TABS}
                     activeTabId={evidenceTab}
@@ -529,7 +520,14 @@ export function StudentProfileModal({
                 </div>
               )}
 
-              <div className="flex-1 overflow-y-auto p-5 sm:p-7 space-y-6">
+              <div className="flex-1 overflow-y-auto p-6 sm:p-9 space-y-6 porcelain-scroll">
+                <motion.div
+                  key={section}
+                  initial={prefersReduced ? false : { opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.2, ease: "easeOut" }}
+                  className="space-y-6"
+                >
                 {/* 1. PROFILE SECTION */}
                 {section === "profile_overview" && (
                   <div className="space-y-6">
@@ -666,7 +664,7 @@ export function StudentProfileModal({
                   </div>
                 )}
 
-                {/* 2. EVIDENCE SECTION */}
+                {/* 2. EVIDENCE SECTION (DARK MODE) */}
                 {section === "profile_evidence" && (
                   <Suspense
                     fallback={
@@ -696,7 +694,7 @@ export function StudentProfileModal({
                   </Suspense>
                 )}
 
-                {/* 3. BADGING SECTION */}
+                {/* 3. BADGING SECTION (DARK MODE) */}
                 {section === "profile_badging" && (
                   <div className="space-y-6">
                     {/* Verified Skill Badges */}
@@ -867,7 +865,7 @@ export function StudentProfileModal({
                   </div>
                 )}
 
-                {/* 4. SETTINGS SECTION */}
+                {/* 4. SETTINGS SECTION (DARK MODE) */}
                 {section === "profile_settings" && (
                   <div className="space-y-6">
                     {/* Language Preference */}
@@ -907,6 +905,8 @@ export function StudentProfileModal({
                         </EditorialButton>
                       </div>
 
+                      <LightAppearanceSettings />
+
                       <div className="flex items-center justify-between gap-4 pt-3 border-t border-[var(--border)]">
                         <div>
                           <div className="text-sm font-medium text-[var(--text-primary)]">
@@ -939,6 +939,7 @@ export function StudentProfileModal({
                     <SocialPrivacySettingsPanel token={token} />
                   </div>
                 )}
+                </motion.div>
               </div>
             </div>
           </motion.div>

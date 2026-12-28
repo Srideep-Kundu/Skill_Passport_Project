@@ -8,6 +8,7 @@ from redis.exceptions import RedisError
 
 from app.core.config import get_settings
 from app.core.db import SessionLocal
+from app.services.aptitude_question_bank_service import safe_replenishment_tick
 from app.services.discovery_service import run_due_discoveries
 from app.services.extraction_service import (
     QUEUE_NAME,
@@ -64,6 +65,7 @@ async def run_worker() -> None:
                     discovery_tick = 0
                     async with SessionLocal() as session:
                         await run_due_discoveries(session)
+                        await safe_replenishment_tick(session)
                 item = await client.blpop(QUEUE_NAME, timeout=5)
             except RedisError:
                 logger.warning("extraction_worker_redis_unavailable")

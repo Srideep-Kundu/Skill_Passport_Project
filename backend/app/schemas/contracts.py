@@ -159,7 +159,7 @@ class GitHubOAuthURLResponse(APIModel):
 
 class GitHubAuthExchangeRequest(APIModel):
     code: str = Field(min_length=1)
-    role: Literal["student", "recruiter"] = "student"
+    role: Literal["student", "recruiter", "academician", "institution"] = "student"
     company_name: str | None = Field(default=None, max_length=255)
 
 

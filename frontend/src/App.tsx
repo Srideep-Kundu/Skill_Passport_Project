@@ -26,6 +26,7 @@ import { useAuth } from "./auth/AuthContext";
 import { useTranslation } from "react-i18next";
 import { LanguageSelector } from "./localization/LanguageSelector";
 import { ThemeToggle } from "./components/ThemeToggle";
+import { getBrandLogoSrc } from "./components/BrandLogo";
 import { StudentHeader } from "./components/navigation/StudentHeader";
 import { RecruiterHeader } from "./components/navigation/RecruiterHeader";
 import { SecondaryNavigationBar } from "./components/navigation/SecondaryNavigationBar";
@@ -88,6 +89,7 @@ export type { RecruiterTab, StudentTab };
 export type AcademicianTab =
   | "collaboration_funding_hub"
   | "training_planner"
+  | "aptitude_bank"
   | "opportunities"
   | "videos"
   | "faculty_jobs"
@@ -350,6 +352,7 @@ export function App() {
   const academicianNavItems: { id: AcademicianTab; label: string; icon: React.ReactNode }[] = [
     { id: "collaboration_funding_hub", label: "Collaboration & Funding", icon: <Handshake className="h-4 w-4 shrink-0" aria-hidden="true" /> },
     { id: "training_planner", label: "Training Planner", icon: <Award className="h-4 w-4 shrink-0" aria-hidden="true" /> },
+    { id: "aptitude_bank", label: "Aptitude Question Bank", icon: <BookOpen className="h-4 w-4 shrink-0" aria-hidden="true" /> },
     { id: "opportunities", label: "Opportunities", icon: <Briefcase className="h-4 w-4 shrink-0" aria-hidden="true" /> },
     { id: "videos", label: "Video Lectures", icon: <Video className="h-4 w-4 shrink-0" aria-hidden="true" /> },
     { id: "faculty_jobs", label: "Faculty Openings & Interviews", icon: <Building2 className="h-4 w-4 shrink-0" aria-hidden="true" /> },
@@ -417,7 +420,7 @@ export function App() {
 
       {/* Toast Notifications */}
       <Toaster
-        position="bottom-right"
+        position="bottom-left"
         theme={isDarkMode ? "dark" : "light"}
         closeButton
         toastOptions={
@@ -476,10 +479,10 @@ export function App() {
 
       {!isAssessmentFullscreen && !isStudent && !isRecruiter && (
         <header
-          style={{ background: "var(--bg1)" }}
+          style={isDarkMode ? undefined : { background: "var(--bg1)" }}
           className={`lumina-header sticky top-0 z-40 w-full transition-colors ${
             isDarkMode
-              ? "border-b border-[#63331C] text-[#E8E6E3]"
+              ? "text-[#D5D8D7]"
               : "border-b-[1.5px] border-[#955025] text-[#2B1A14]"
           }`}
         >
@@ -488,15 +491,11 @@ export function App() {
             <div className="flex items-center justify-between gap-3 py-3">
               <div className="flex items-center gap-3 min-w-0">
                 <a href="/" className="flex items-center gap-2.5 min-w-0 shrink-0">
-                  <div
-                    className={`h-9 w-9 shrink-0 rounded-full border flex items-center justify-center p-0.5 overflow-hidden ${
-                      isDarkMode ? "bg-[#100905] border-[#24150D]" : "bg-[#FFFFFF] border-[#955025]/40"
-                    }`}
-                  >
+                  <div className="h-9 w-9 shrink-0 flex items-center justify-center p-0.5 overflow-hidden bg-transparent">
                     <img
-                      src="/branding/favicon.svg"
+                      src={getBrandLogoSrc(isDarkMode)}
                       alt="Lumina Intel Logo"
-                      className="h-full w-full object-contain"
+                      className="h-full w-full object-contain bg-transparent"
                     />
                   </div>
                   <div className="leading-tight">
@@ -877,6 +876,7 @@ export function App() {
         <Suspense fallback={null}>
           <SkillPassportCopilot
             token={session.access_token}
+            showMessagesButton={isStudent}
             onNavigate={(tab: string) => {
               if (isStudent) navigateStudent(tab);
               else if (isRecruiter) navigateRecruiter(tab);

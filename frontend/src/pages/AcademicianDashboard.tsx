@@ -57,6 +57,7 @@ import type {
 import { toast } from "sonner";
 import { FacultyCollaborationFundingHub } from "../components/faculty/FacultyCollaborationFundingHub";
 import { TrainingPlannerHub } from "../components/faculty/TrainingPlannerHub";
+import { AptitudeQuestionManagement } from "../components/aptitude/AptitudeQuestionManagement";
 
 export interface AcademicianDashboardProps {
   token: string;
@@ -67,6 +68,7 @@ export interface AcademicianDashboardProps {
 export type AcademicianTabType =
   | "collaboration_funding_hub"
   | "training_planner"
+  | "aptitude_bank"
   | "opportunities"
   | "videos"
   | "faculty_jobs"
@@ -899,6 +901,7 @@ export function AcademicianDashboard({ token, activeTab: propTab, onTabChange }:
   const navTabs = [
     { id: "collaboration_funding_hub", label: "Collaboration & Funding Hub", icon: Handshake },
     { id: "training_planner", label: "Training & Workshop Planner", icon: GraduationCap },
+    { id: "aptitude_bank", label: "Aptitude Question Bank", icon: BookOpen },
     { id: "opportunities", label: "Opportunities", icon: Briefcase, count: opportunities.length },
     { id: "videos", label: "Video Lectures", icon: Video, count: ownVideos.length },
     { id: "faculty_jobs", label: "Faculty Openings & Interviews", icon: Building2, count: facultyVacancies.length },
@@ -1032,6 +1035,10 @@ export function AcademicianDashboard({ token, activeTab: propTab, onTabChange }:
           token={token}
           onNavigateToFundingHub={() => setActiveTab("collaboration_funding_hub")}
         />
+      )}
+
+      {activeTab === "aptitude_bank" && (
+        <AptitudeQuestionManagement token={token} />
       )}
 
       {/* TAB 1: OPPORTUNITIES & DISCOVERY */}

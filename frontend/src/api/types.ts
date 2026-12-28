@@ -64,7 +64,7 @@ export interface GitHubOAuthURLResponse {
 
 export interface GitHubAuthExchangeRequest {
   code: string;
-  role: "student" | "recruiter";
+  role: "student" | "recruiter" | "academician" | "institution";
   company_name?: string;
 }
 

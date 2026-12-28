@@ -91,7 +91,7 @@ export function GitHubVerification({
   const projectEvidence = evidence.filter((item) => item.evidence_type === "project" && item.external_url);
 
   return (
-    <section className="border border-[#E5E1D8] bg-[#FFFFFF] p-6 sm:p-8 rounded-[16px] space-y-6 text-[#111827] font-sans shadow-[0_8px_30px_rgba(17,24,39,0.04)]">
+    <section className="evidence-workspace-card github-workspace-card border border-[#E5E1D8] bg-[#FFFFFF] p-6 sm:p-8 rounded-[16px] space-y-6 text-[#111827] font-sans shadow-[0_8px_30px_rgba(17,24,39,0.04)]">
       <div className="border-b border-[#E5E1D8] pb-4 flex items-center justify-between">
         <div>
           <div className="font-mono text-[11px] uppercase tracking-widest text-[#B08D57] font-semibold mb-1 flex items-center gap-1.5">

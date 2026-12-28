@@ -536,7 +536,7 @@ export function ResumeIntelligence({
     phase === "building_passport";
 
   return (
-    <section className="border border-[#E5E1D8] bg-[#FFFFFF] p-6 sm:p-8 rounded-[16px] text-[#111827] font-sans space-y-6 shadow-[0_8px_30px_rgba(17,24,39,0.04)]">
+    <section className="evidence-workspace-card border border-[#E5E1D8] bg-[#FFFFFF] p-6 sm:p-8 rounded-[16px] text-[#111827] font-sans space-y-6 shadow-[0_8px_30px_rgba(17,24,39,0.04)]">
       {/* Header Bar */}
       <div className="border-b border-[#E5E1D8] pb-4 flex items-start justify-between gap-4">
         <div>
@@ -587,17 +587,17 @@ export function ResumeIntelligence({
               onDragLeave={handleDragLeave}
               onDrop={handleDrop}
               onClick={() => fileInputRef.current?.click()}
-              className={`border border-dashed p-8 rounded-[16px] flex flex-col items-center justify-center text-center cursor-pointer transition-all ${
+              className={`resume-dropzone border border-dashed p-8 rounded-[16px] flex flex-col items-center justify-center text-center cursor-pointer transition-all ${
                 isDragOver
-                  ? "border-[#B08D57] bg-[rgba(176,141,87,0.10)]"
+                  ? "is-drag-over border-[#B08D57] bg-[rgba(176,141,87,0.10)]"
                   : "border-[#E5E1D8] bg-[#F7F5F0] hover:border-[#B08D57]/60 hover:bg-[#EFEBE3]"
               }`}
             >
-              <div className="flex h-12 w-12 items-center justify-center rounded-full border border-[#E5E1D8] bg-[#FFFFFF] text-[#B08D57] mb-3 shadow-2xs">
+              <div className="resume-upload-icon flex h-12 w-12 items-center justify-center rounded-full border border-[#E5E1D8] bg-[#FFFFFF] text-[#B08D57] mb-3 shadow-2xs">
                 <Upload className="h-5 w-5" />
               </div>
-              <p className="text-sm font-medium text-[#111827]">
-                Drag & drop your resume here, or <span className="underline underline-offset-4 text-[#B08D57]">choose a file</span>
+              <p className="resume-drop-title text-sm font-medium text-[#111827]">
+                Drag & drop your resume here, or <span className="resume-choose-pill underline underline-offset-4 text-[#B08D57]">choose a file</span>
               </p>
               <p className="text-xs text-[#475569] mt-1">
                 Supports text-based <span className="text-[#111827] font-medium">PDF</span> and <span className="text-[#111827] font-medium">DOCX</span> documents (up to 10MB)

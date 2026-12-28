@@ -4,14 +4,16 @@ import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import {
   Send,
   X,
-  Bot,
   User,
   ArrowRight,
   ShieldCheck,
+  MessageCircle,
 } from "lucide-react";
 import { api } from "../api/service";
 import type { CopilotAction, CopilotResponse } from "../api/types";
 import { toast } from "sonner";
+import { useTheme } from "../theme/ThemeContext";
+import { getBrandLogoSrc } from "./BrandLogo";
 
 interface Props {
   token: string;
@@ -19,6 +21,7 @@ interface Props {
   onOpen?: () => void;
   onClose?: () => void;
   onNavigate?: (tab: string) => void;
+  showMessagesButton?: boolean;
 }
 
 interface Message {
@@ -43,11 +46,13 @@ export function SkillPassportCopilot({
   onOpen,
   onClose,
   onNavigate,
+  showMessagesButton = false,
 }: Props) {
   const [internalIsOpen, setInternalIsOpen] = useState(false);
   const isControlled = controlledIsOpen !== undefined;
   const isOpen = isControlled ? controlledIsOpen : internalIsOpen;
   const prefersReducedMotion = useReducedMotion();
+  const { isDarkMode } = useTheme();
   const [mounted, setMounted] = useState(false);
   const messageSequence = useRef(0);
 
@@ -159,21 +164,47 @@ export function SkillPassportCopilot({
 
   const content = (
     <>
-      {/* Global Viewport-Fixed Floating Launcher in Bottom Right (Round Shape) */}
+      {/* Global Viewport-Fixed Floating Launcher in Bottom Right (+ Messages directly above Lumi in BOTH themes) */}
       {!isOpen && (
-        <div className="fixed bottom-6 right-6 z-[9990] pointer-events-auto select-none">
-          <motion.button
+        <>
+          {showMessagesButton && onNavigate && (
+            <button
+              type="button"
+              onClick={() => onNavigate("social_messages")}
+              aria-label="Open Messages"
+              title="Messages"
+              data-hint="Messages"
+              className="lumina-messages-fab group"
+            >
+              <MessageCircle className="h-5 w-5" aria-hidden="true" />
+            </button>
+          )}
+          <button
             type="button"
-            initial={prefersReducedMotion ? false : { scale: 0.8, opacity: 0 }}
-            animate={prefersReducedMotion ? false : { scale: 1, opacity: 1 }}
             onClick={handleToggle}
             aria-label="Open Lumina Intel Copilot"
-            title="Open Lumina Intel Copilot"
-            className="h-13 w-13 rounded-full border border-[var(--border)] bg-[var(--primary-action)] hover:bg-[var(--primary-action-hover)] text-[var(--primary-action-text)] flex items-center justify-center cursor-pointer transition-colors"
+            title="Open Lumi"
+            data-hint="Lumi"
+            className="lumina-lumi-launch"
           >
-            <Bot className="h-6 w-6 text-white" aria-hidden="true" />
-          </motion.button>
-        </div>
+            <span className="lumina-lumi-orb" aria-hidden="true">
+              <span className="orb-fallback" />
+              <img
+                src="/reference-assets/lumi-orb.webp"
+                alt=""
+                draggable={false}
+                className="orb-img"
+                onError={(e) => {
+                  (e.currentTarget as HTMLImageElement).src = "/reference-assets/lumi-orb.png";
+                }}
+              />
+              <span className="orb-face">
+                <i />
+                <i />
+              </span>
+            </span>
+          </button>
+        </>
       )}
 
       {/* Slide-over Copilot Dialog Panel */}
@@ -194,7 +225,7 @@ export function SkillPassportCopilot({
               <div className="p-3.5 border-b border-[var(--divider)] flex items-center justify-between shrink-0 bg-[var(--bg1)] text-[var(--text-primary)]">
                 <div className="flex items-center gap-2.5">
                   <div className="h-7 w-7 rounded bg-[var(--surface-elevated)] border border-[var(--border)] flex items-center justify-center p-0.5 shrink-0">
-                    <img src="/branding/favicon.svg" alt="Lumina Intel" className="h-full w-full object-contain" />
+                    <img src={getBrandLogoSrc(isDarkMode)} alt="Lumina Intel" className="h-full w-full object-contain bg-transparent" />
                   </div>
                   <div className="flex items-baseline gap-2">
                     <h3 className="text-sm font-semibold text-[var(--text-primary)] tracking-tight">

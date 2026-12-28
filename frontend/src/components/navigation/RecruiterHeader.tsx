@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { LogOut, Menu, X } from "lucide-react";
 import { ThemeToggle } from "../ThemeToggle";
+import { getBrandLogoSrc } from "../BrandLogo";
 import {
   getRecruiterPrimaryCategoryConfig,
   getRecruiterRouteMeta,
@@ -43,6 +44,14 @@ export function RecruiterHeader({
   isDarkMode,
 }: RecruiterHeaderProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
+
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 10);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
 
   const routeMeta = getRecruiterRouteMeta(activeRoute);
   const displayName = fullName?.trim() || companyName?.trim() || email;
@@ -61,11 +70,19 @@ export function RecruiterHeader({
 
   return (
     <header
-      style={{ background: "var(--bg1)" }}
-      className={`lumina-header sticky top-0 z-40 w-full transition-colors ${
+      data-scrolled={scrolled ? "true" : "false"}
+      style={
+        scrolled
+          ? {
+              backdropFilter: "blur(20px) saturate(120%)",
+              WebkitBackdropFilter: "blur(20px) saturate(120%)",
+            }
+          : undefined
+      }
+      className={`sticky top-0 z-40 w-full transition-all duration-200 lumina-header ${
         isDarkMode
-          ? "border-b border-[#63331C] text-[#E8E6E3]"
-          : "border-b-[1.5px] border-[#955025] text-[#2B1A14]"
+          ? "text-[#D5D8D7]"
+          : "bg-transparent backdrop-blur-md text-[#181818]"
       }`}
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -80,15 +97,11 @@ export function RecruiterHeader({
               }}
               className="flex items-center gap-2.5 min-w-0 shrink-0"
             >
-              <div
-                className={`h-9 w-9 shrink-0 rounded-full border flex items-center justify-center p-0.5 overflow-hidden ${
-                  isDarkMode ? "bg-[#100905] border-[#24150D]" : "bg-[#FFFFFF] border-[#955025]/40"
-                }`}
-              >
+              <div className="h-9 w-9 shrink-0 flex items-center justify-center p-0.5 overflow-hidden bg-transparent">
                 <img
-                  src="/branding/favicon.svg"
+                  src={getBrandLogoSrc(isDarkMode)}
                   alt="Lumina Intel Logo"
-                  className="h-full w-full object-contain"
+                  className="h-full w-full object-contain bg-transparent"
                 />
               </div>
               <div className="leading-tight">

@@ -88,7 +88,7 @@ describe("StudentDashboard reorganized views", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText("Every skill backed by proof.")).toBeInTheDocument();
+      expect(screen.getByText(/Every skill backed by proof\./)).toBeInTheDocument();
     });
 
     expect(screen.getByText("VERIFIED SKILL INVENTORY (1)")).toBeInTheDocument();
@@ -109,7 +109,6 @@ describe("StudentDashboard reorganized views", () => {
     mockDashboardApis();
 
     const blankTabs = [
-      "upskill_aptitude",
       "upskill_soft_skills",
       "events_club_connect",
       "profile_overview",

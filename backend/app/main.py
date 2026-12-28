@@ -20,6 +20,7 @@ from app.api import (
     achievements,
     admin,
     applications,
+    aptitude,
     assessments,
     auth,
     automation_policies,
@@ -111,6 +112,7 @@ app.include_router(career_goals.router)
 app.include_router(career_guidance.router)
 app.include_router(skill_gaps.router)
 app.include_router(assessments.router)
+app.include_router(aptitude.router)
 app.include_router(learning.router)
 app.include_router(placements.router)
 app.include_router(internship_engagements.router)

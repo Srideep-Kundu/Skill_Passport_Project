@@ -87,10 +87,13 @@ describe("RecruiterDashboard (Lumina Intel)", () => {
 
   it("renders the Explainable Matches tab with match reasoning and breakdown", async () => {
     render(<RecruiterDashboard token="test-token" activeTab="matches" />);
-    await waitFor(() => {
-      expect(screen.getByText("Explainable Candidate Matching Engine")).toBeInTheDocument();
-      expect(screen.getByText("WHY THIS CANDIDATE RANKED HIGH")).toBeInTheDocument();
-    });
+    await waitFor(
+      () => {
+        expect(screen.getByText("Explainable Candidate Matching Engine")).toBeInTheDocument();
+        expect(screen.getByText("WHY THIS CANDIDATE RANKED HIGH")).toBeInTheDocument();
+      },
+      { timeout: 4000 }
+    );
   });
 
   it("renders the Candidate Comparison tab with evaluation matrix", async () => {

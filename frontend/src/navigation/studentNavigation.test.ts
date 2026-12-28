@@ -168,7 +168,7 @@ describe("studentNavigation config", () => {
     expect(getStudentRouteMeta("social_feed").isBlankFeature).toBe(false);
     expect(getStudentRouteMeta("social_network").isBlankFeature).toBe(false);
     expect(getStudentRouteMeta("social_messages").isBlankFeature).toBe(false);
-    expect(getStudentRouteMeta("upskill_aptitude").isBlankFeature).toBe(true);
+    expect(getStudentRouteMeta("upskill_aptitude").isBlankFeature).toBeFalsy();
     expect(getStudentRouteMeta("upskill_soft_skills").isBlankFeature).toBe(true);
     expect(getStudentRouteMeta("events_club_connect").isBlankFeature).toBe(true);
     expect(getStudentRouteMeta("profile_overview").isBlankFeature).toBe(true);

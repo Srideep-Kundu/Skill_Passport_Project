@@ -163,7 +163,7 @@ export function LinkedInIntelligence({
   }
 
   return (
-    <section className="border border-[#E5E1D8] bg-[#FFFFFF] p-6 sm:p-8 rounded-[16px] text-[#111827] font-sans space-y-6 shadow-[0_8px_30px_rgba(17,24,39,0.04)]">
+    <section className="evidence-workspace-card linkedin-workspace-card border border-[#E5E1D8] bg-[#FFFFFF] p-6 sm:p-8 rounded-[16px] text-[#111827] font-sans space-y-6 shadow-[0_8px_30px_rgba(17,24,39,0.04)]">
       <div className="border-b border-[#E5E1D8] pb-4 flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="font-mono text-[11px] uppercase tracking-widest text-[#B08D57] font-semibold mb-1 flex items-center gap-1.5">

@@ -125,7 +125,7 @@ describe("App student portal routing and isolation", () => {
     expect(window.location.pathname).toBe("/upskill/aptitude");
     await waitFor(
       () => {
-        expect(screen.getByTestId("blank-feature-upskill_aptitude")).toBeInTheDocument();
+        expect(screen.getByTestId("aptitude-workspace")).toBeInTheDocument();
       },
       { timeout: 3000 }
     );

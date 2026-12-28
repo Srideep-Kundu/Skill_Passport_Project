@@ -607,6 +607,147 @@ class Settings(BaseSettings):
             "SOCIAL_UPLOAD_RATE_LIMIT_PER_MINUTE",
         ),
     )
+    aptitude_provider_aptitude_api_enabled: bool = Field(
+        default=False,
+        validation_alias=AliasChoices(
+            "SKILL_PASSPORT_APTITUDE_PROVIDER_APTITUDE_API_ENABLED",
+            "APTITUDE_PROVIDER_APTITUDE_API_ENABLED",
+        ),
+    )
+    aptitude_provider_aptitude_api_url: str = Field(
+        default="https://aptitude-gold.vercel.app",
+        validation_alias=AliasChoices(
+            "SKILL_PASSPORT_APTITUDE_PROVIDER_APTITUDE_API_URL",
+            "APTITUDE_PROVIDER_APTITUDE_API_URL",
+        ),
+    )
+    aptitude_provider_gsm8k_enabled: bool = Field(
+        default=True,
+        validation_alias=AliasChoices(
+            "SKILL_PASSPORT_APTITUDE_PROVIDER_GSM8K_ENABLED",
+            "APTITUDE_PROVIDER_GSM8K_ENABLED",
+        ),
+    )
+    aptitude_provider_gsm8k_url: str = Field(
+        default="https://datasets-server.huggingface.co/rows",
+        validation_alias=AliasChoices(
+            "SKILL_PASSPORT_APTITUDE_PROVIDER_GSM8K_URL",
+            "APTITUDE_PROVIDER_GSM8K_URL",
+        ),
+    )
+    aptitude_provider_opentdb_enabled: bool = Field(
+        default=True,
+        validation_alias=AliasChoices(
+            "SKILL_PASSPORT_APTITUDE_PROVIDER_OPENTDB_ENABLED",
+            "APTITUDE_PROVIDER_OPENTDB_ENABLED",
+        ),
+    )
+    aptitude_provider_opentdb_url: str = Field(
+        default="https://opentdb.com/api.php",
+        validation_alias=AliasChoices(
+            "SKILL_PASSPORT_APTITUDE_PROVIDER_OPENTDB_URL",
+            "APTITUDE_PROVIDER_OPENTDB_URL",
+        ),
+    )
+    aptitude_provider_quizapi_enabled: bool = Field(
+        default=False,
+        validation_alias=AliasChoices(
+            "SKILL_PASSPORT_APTITUDE_PROVIDER_QUIZAPI_ENABLED",
+            "APTITUDE_PROVIDER_QUIZAPI_ENABLED",
+        ),
+    )
+    aptitude_provider_quizapi_url: str = Field(
+        default="https://quizapi.io/api/v1/questions",
+        validation_alias=AliasChoices(
+            "SKILL_PASSPORT_APTITUDE_PROVIDER_QUIZAPI_URL",
+            "APTITUDE_PROVIDER_QUIZAPI_URL",
+        ),
+    )
+    aptitude_quizapi_key: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "SKILL_PASSPORT_APTITUDE_QUIZAPI_KEY", "APTITUDE_QUIZAPI_KEY"
+        ),
+    )
+    aptitude_provider_timeout_seconds: int = Field(
+        default=12,
+        ge=2,
+        le=60,
+        validation_alias=AliasChoices(
+            "SKILL_PASSPORT_APTITUDE_PROVIDER_TIMEOUT_SECONDS",
+            "APTITUDE_PROVIDER_TIMEOUT_SECONDS",
+        ),
+    )
+    aptitude_replenishment_enabled: bool = Field(
+        default=True,
+        validation_alias=AliasChoices(
+            "SKILL_PASSPORT_APTITUDE_REPLENISHMENT_ENABLED",
+            "APTITUDE_REPLENISHMENT_ENABLED",
+        ),
+    )
+    aptitude_topic_min_questions: int = Field(
+        default=15,
+        ge=1,
+        le=500,
+        validation_alias=AliasChoices(
+            "SKILL_PASSPORT_APTITUDE_TOPIC_MIN_QUESTIONS",
+            "APTITUDE_TOPIC_MIN_QUESTIONS",
+        ),
+    )
+    aptitude_duplicate_similarity_threshold: float = Field(
+        default=0.90,
+        ge=0.5,
+        le=0.99,
+        validation_alias=AliasChoices(
+            "SKILL_PASSPORT_APTITUDE_DUPLICATE_SIMILARITY_THRESHOLD",
+            "APTITUDE_DUPLICATE_SIMILARITY_THRESHOLD",
+        ),
+    )
+    aptitude_llm_generation_daily_budget: int = Field(
+        default=100,
+        ge=0,
+        le=5000,
+        validation_alias=AliasChoices(
+            "SKILL_PASSPORT_APTITUDE_LLM_GENERATION_DAILY_BUDGET",
+            "APTITUDE_LLM_GENERATION_DAILY_BUDGET",
+        ),
+    )
+    aptitude_tutor_rate_limit_per_minute: int = Field(
+        default=15,
+        ge=1,
+        le=120,
+        validation_alias=AliasChoices(
+            "SKILL_PASSPORT_APTITUDE_TUTOR_RATE_LIMIT_PER_MINUTE",
+            "APTITUDE_TUTOR_RATE_LIMIT_PER_MINUTE",
+        ),
+    )
+    aptitude_arena_k_factor: int = Field(
+        default=32,
+        ge=8,
+        le=64,
+        validation_alias=AliasChoices(
+            "SKILL_PASSPORT_APTITUDE_ARENA_K_FACTOR",
+            "APTITUDE_ARENA_K_FACTOR",
+        ),
+    )
+    aptitude_arena_placement_matches: int = Field(
+        default=5,
+        ge=1,
+        le=20,
+        validation_alias=AliasChoices(
+            "SKILL_PASSPORT_APTITUDE_ARENA_PLACEMENT_MATCHES",
+            "APTITUDE_ARENA_PLACEMENT_MATCHES",
+        ),
+    )
+    aptitude_arena_matchmaking_timeout_seconds: int = Field(
+        default=60,
+        ge=10,
+        le=300,
+        validation_alias=AliasChoices(
+            "SKILL_PASSPORT_APTITUDE_ARENA_MATCHMAKING_TIMEOUT_SECONDS",
+            "APTITUDE_ARENA_MATCHMAKING_TIMEOUT_SECONDS",
+        ),
+    )
     frontend_url: str = Field(
         default="http://localhost:5173",
         validation_alias=AliasChoices(

@@ -120,9 +120,8 @@ export const STUDENT_PRIMARY_CATEGORIES: readonly StudentPrimaryCategoryConfig[]
         label: "Aptitude",
         path: "/upskill/aptitude",
         category: "UPSKILL / APTITUDE",
-        title: "Aptitude",
-        subtitle: "",
-        isBlankFeature: true,
+        title: "Intelligent Aptitude Platform",
+        subtitle: "Practice, adaptive difficulty, mock tests, real-time Arena, analytics, and smart spaced-repetition revision.",
       },
       {
         id: "upskill_soft_skills",

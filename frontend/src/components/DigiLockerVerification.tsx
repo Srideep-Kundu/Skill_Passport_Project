@@ -169,7 +169,7 @@ export function DigiLockerVerification({ token, onEvidenceImported }: DigiLocker
   return (
     <div className="space-y-6">
       {/* Top Banner: Status & Gateway Info */}
-      <div className="border border-[#E5E1D8] bg-[#FFFFFF] p-5 sm:p-6 rounded-[16px] shadow-2xs space-y-4">
+      <div className="digilocker-workspace-card evidence-workspace-card border border-[#E5E1D8] bg-[#FFFFFF] p-5 sm:p-6 rounded-[16px] shadow-2xs space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-start gap-3.5">
             <div className="h-10 w-10 rounded-full border border-[#4F6F5A]/30 bg-[rgba(79,111,90,0.12)] flex items-center justify-center text-[#4F6F5A] shrink-0 mt-0.5">
@@ -268,7 +268,7 @@ export function DigiLockerVerification({ token, onEvidenceImported }: DigiLocker
             return (
               <div
                 key={doc.doc_id}
-                className="border border-[#E5E1D8] bg-[#FFFFFF] p-5 rounded-[16px] shadow-2xs flex flex-col justify-between space-y-4 hover:border-[#B08D57]/60 transition-colors"
+                className="digilocker-doc-card border border-[#E5E1D8] bg-[#FFFFFF] p-5 rounded-[16px] shadow-2xs flex flex-col justify-between space-y-4 hover:border-[#B08D57]/60 transition-colors"
               >
                 <div className="space-y-3">
                   <div className="flex items-start justify-between gap-2">

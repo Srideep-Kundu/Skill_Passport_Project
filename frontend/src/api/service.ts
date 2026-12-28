@@ -179,7 +179,7 @@ export const api = {
   registerInstitution: (input: InstitutionRegistration) => request<AuthSession>("/auth/register/institution", { method: "POST", body: JSON.stringify(input) }),
   login: (input: LoginRequest) => request<AuthSession>("/auth/login", { method: "POST", body: JSON.stringify(input) }),
   loginGoogle: (input: GoogleAuthRequest) => request<AuthSession>("/auth/google", { method: "POST", body: JSON.stringify(input) }),
-  getGitHubLoginUrl: (role: "student" | "recruiter" = "student") => request<GitHubOAuthURLResponse>(`/auth/github/login?role=${encodeURIComponent(role)}`),
+  getGitHubLoginUrl: (role: "student" | "recruiter" | "academician" | "institution" = "student") => request<GitHubOAuthURLResponse>(`/auth/github/login?role=${encodeURIComponent(role)}`),
   exchangeGitHubCode: (input: GitHubAuthExchangeRequest) => request<AuthSession>("/auth/github/exchange", { method: "POST", body: JSON.stringify(input) }),
   forgotPassword: (input: ForgotPasswordRequest) => request<ForgotPasswordResponse>("/auth/forgot-password", { method: "POST", body: JSON.stringify(input) }),
   verifyResetToken: (input: VerifyResetTokenRequest) => request<VerifyResetTokenResponse>("/auth/verify-reset-token", { method: "POST", body: JSON.stringify(input) }),

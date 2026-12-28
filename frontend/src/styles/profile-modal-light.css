@@ -1,0 +1,401 @@
+/* =========================================================================== */
+/* LUMINA INTEL — PROFILE MODAL (PORCELAIN & INK DESIGN SYSTEM)                */
+/* STRICTLY scoped to html[data-theme="light"] — ZERO impact on Dark Mode!     */
+/* =========================================================================== */
+
+html[data-theme="light"] {
+  --profile-surface: #FCFEFD;
+  --profile-card: #F2F9F7;
+  --profile-input: #FCFDFC;
+  --profile-ink: #171917;
+  --profile-text: #202523;
+  --profile-text-secondary: #4B5756;
+  --profile-text-muted: #75817F;
+  --profile-border: #D1E2DE;
+  --profile-divider: #DFE8E5;
+  --profile-accent: #008C7A;
+  --profile-avatar: #E1F2ED;
+  --profile-active: #171717;
+  --profile-active-text: #FFFFFF;
+  --profile-hover: #E8F2EF;
+  --profile-danger: #C03939;
+}
+
+/* Backdrop behind floating porcelain modal */
+html[data-theme="light"] .porcelain-modal-backdrop {
+  background: rgba(18, 26, 28, 0.42) !important;
+  backdrop-filter: blur(8px) !important;
+  -webkit-backdrop-filter: blur(8px) !important;
+}
+
+/* Outer Floating Translucent Porcelain Modal */
+html[data-theme="light"] .porcelain-profile-modal {
+  width: 75vw;
+  height: 75vh;
+  max-width: 1380px;
+  max-height: 900px;
+  border-radius: 40px !important;
+  background: rgba(252, 254, 253, 0.96) !important;
+  backdrop-filter: blur(24px) saturate(120%) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(120%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.80) !important;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.16) !important;
+  overflow: hidden !important;
+  color: var(--profile-text) !important;
+}
+
+@media (max-width: 1120px) {
+  html[data-theme="light"] .porcelain-profile-modal {
+    width: 90vw;
+    height: 84vh;
+    border-radius: 32px !important;
+  }
+}
+
+@media (max-width: 767px) {
+  html[data-theme="light"] .porcelain-profile-modal {
+    width: 95vw;
+    height: auto;
+    max-height: 90dvh;
+    border-radius: 24px !important;
+  }
+}
+
+/* Left Panel & Divider */
+html[data-theme="light"] .porcelain-profile-modal .porcelain-sidebar {
+  background: rgba(252, 254, 253, 0.65);
+  border-color: var(--profile-divider) !important;
+}
+
+/* Avatar (104×104 desktop, #E1F2ED fill, 2px solid #171917) */
+html[data-theme="light"] .porcelain-avatar {
+  width: 76px;
+  height: 76px;
+  border-radius: 50%;
+  background: var(--profile-avatar) !important;
+  border: 2px solid var(--profile-ink) !important;
+  color: var(--profile-ink) !important;
+  font-size: 26px;
+  font-weight: 500;
+}
+
+@media (min-width: 768px) {
+  html[data-theme="light"] .porcelain-avatar {
+    width: 104px;
+    height: 104px;
+    font-size: 32px;
+  }
+}
+
+html[data-theme="light"] .porcelain-camera-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: #FFFFFF !important;
+  border: 1px solid var(--profile-border) !important;
+  color: var(--profile-accent) !important;
+  box-shadow: 0 4px 12px rgba(23, 25, 23, 0.08);
+  transition: transform 180ms ease, box-shadow 180ms ease, border-color 180ms ease;
+}
+
+html[data-theme="light"] .porcelain-camera-btn:hover:not(:disabled) {
+  transform: scale(1.08);
+  border-color: var(--profile-accent) !important;
+  box-shadow: 0 6px 16px rgba(0, 140, 122, 0.16);
+}
+
+html[data-theme="light"] .porcelain-role-badge {
+  background: rgba(225, 242, 237, 0.65);
+  border: 1px solid var(--profile-border);
+  color: var(--profile-accent);
+  border-radius: 9999px;
+  padding: 3px 12px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+}
+
+/* Circular Close Button (44×44, hover invert to #171717 / #FFFFFF) */
+html[data-theme="light"] .porcelain-close-btn {
+  width: 44px !important;
+  height: 44px !important;
+  aspect-ratio: 1 / 1;
+  border-radius: 50% !important;
+  background: rgba(255, 255, 255, 0.85) !important;
+  border: 1px solid var(--profile-border) !important;
+  color: var(--profile-ink) !important;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.05);
+  transition: background-color 200ms ease, color 200ms ease, border-color 200ms ease, transform 180ms ease;
+}
+
+html[data-theme="light"] .porcelain-close-btn:hover {
+  background: var(--profile-active) !important;
+  color: var(--profile-active-text) !important;
+  border-color: var(--profile-active) !important;
+  transform: scale(1.04);
+}
+
+html[data-theme="light"] .porcelain-close-btn:active {
+  transform: scale(0.96);
+}
+
+/* Sliding Pill Left Navigation */
+html[data-theme="light"] .porcelain-nav {
+  position: relative;
+  isolation: isolate;
+}
+
+html[data-theme="light"] .porcelain-nav .porcelain-nav-slider {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  border-radius: 9999px;
+  background: var(--profile-active);
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0;
+  transition:
+    transform 340ms cubic-bezier(0.22, 0.85, 0.25, 1),
+    width 340ms cubic-bezier(0.22, 0.85, 0.25, 1),
+    height 340ms cubic-bezier(0.22, 0.85, 0.25, 1),
+    opacity 160ms ease;
+}
+
+html[data-theme="light"] .porcelain-nav button {
+  position: relative;
+  z-index: 1;
+  min-height: 48px;
+  border-radius: 9999px;
+  padding: 0 18px;
+  border: 0 !important;
+  background: transparent !important;
+  color: var(--profile-text-secondary) !important;
+  font-size: 14.5px;
+  font-weight: 500;
+  transition: color 220ms ease, background-color 180ms ease;
+}
+
+html[data-theme="light"] .porcelain-nav button svg {
+  color: var(--profile-text-secondary) !important;
+  transition: color 220ms ease;
+}
+
+html[data-theme="light"] .porcelain-nav button:hover:not([aria-current="page"]) {
+  background: var(--profile-hover) !important;
+  color: var(--profile-ink) !important;
+}
+
+html[data-theme="light"] .porcelain-nav button[aria-current="page"],
+html[data-theme="light"] .porcelain-nav button[aria-current="page"] svg {
+  color: var(--profile-active-text) !important;
+}
+
+/* Sign Out (muted teal default, restrained red hover) */
+html[data-theme="light"] .porcelain-signout-btn {
+  min-height: 44px;
+  border-radius: 9999px;
+  padding: 0 18px;
+  color: var(--profile-accent) !important;
+  background: transparent !important;
+  transition: color 180ms ease, background-color 180ms ease;
+}
+
+html[data-theme="light"] .porcelain-signout-btn:hover {
+  color: var(--profile-danger) !important;
+  background: rgba(192, 57, 57, 0.08) !important;
+}
+
+/* Right Panel Header */
+html[data-theme="light"] .porcelain-panel-header {
+  background: rgba(252, 254, 253, 0.88);
+  border-bottom: 1px solid var(--profile-divider) !important;
+}
+
+html[data-theme="light"] .porcelain-panel-eyebrow {
+  color: var(--profile-accent) !important;
+  letter-spacing: 0.14em;
+}
+
+html[data-theme="light"] .porcelain-panel-title {
+  color: var(--profile-ink) !important;
+  font-size: clamp(24px, 2.2vw, 30px) !important;
+  font-weight: 500 !important;
+  line-height: 1.15;
+  letter-spacing: -0.025em;
+}
+
+/* Porcelain Mint Content Cards (all sections including nested widgets) */
+html[data-theme="light"] .porcelain-profile-modal .porcelain-card,
+html[data-theme="light"] .porcelain-profile-modal section,
+html[data-theme="light"] .porcelain-profile-modal form.border {
+  background: var(--profile-card) !important;
+  background-color: var(--profile-card) !important;
+  border: 1px solid var(--profile-border) !important;
+  border-radius: 18px !important;
+  box-shadow: none !important;
+}
+
+html[data-theme="light"] .porcelain-profile-modal .porcelain-card {
+  padding: 28px;
+}
+
+html[data-theme="light"] .porcelain-profile-modal h3 {
+  color: var(--profile-ink) !important;
+  font-weight: 500 !important;
+}
+
+html[data-theme="light"] .porcelain-profile-modal p {
+  color: var(--profile-text-secondary);
+}
+
+/* Clean inner nested rows inside cards so they don't look heavy */
+html[data-theme="light"] .porcelain-profile-modal li,
+html[data-theme="light"] .porcelain-profile-modal .porcelain-row {
+  background: rgba(252, 254, 253, 0.72) !important;
+  border-color: var(--profile-border) !important;
+  border-radius: 12px;
+}
+
+/* Form Inputs, Selects & Textareas */
+html[data-theme="light"] .porcelain-profile-modal input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+html[data-theme="light"] .porcelain-profile-modal select,
+html[data-theme="light"] .porcelain-profile-modal textarea {
+  background: var(--profile-input) !important;
+  background-color: var(--profile-input) !important;
+  border: 1px solid var(--profile-border) !important;
+  border-radius: 12px !important;
+  color: var(--profile-ink) !important;
+  transition: border-color 180ms ease, box-shadow 180ms ease;
+}
+
+html[data-theme="light"] .porcelain-profile-modal input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+html[data-theme="light"] .porcelain-profile-modal select {
+  min-height: 46px;
+}
+
+html[data-theme="light"] .porcelain-profile-modal input::placeholder,
+html[data-theme="light"] .porcelain-profile-modal textarea::placeholder {
+  color: var(--profile-text-muted) !important;
+}
+
+html[data-theme="light"] .porcelain-profile-modal input:focus,
+html[data-theme="light"] .porcelain-profile-modal select:focus,
+html[data-theme="light"] .porcelain-profile-modal textarea:focus {
+  border-color: var(--profile-accent) !important;
+  box-shadow: 0 0 0 3px rgba(0, 140, 122, 0.10) !important;
+  outline: none !important;
+}
+
+html[data-theme="light"] .porcelain-profile-modal input:disabled {
+  background: rgba(232, 242, 239, 0.55) !important;
+  color: var(--profile-text-muted) !important;
+}
+
+/* Primary Action Buttons (solid black #171717 pill, no gradient, no teal/copper glow) */
+html[data-theme="light"] .porcelain-profile-modal .porcelain-primary-btn,
+html[data-theme="light"] .porcelain-profile-modal button[type="submit"]:not(.porcelain-secondary-btn):not([role="tab"]),
+html[data-theme="light"] .porcelain-profile-modal .pill-btn:not(.pill-btn-secondary):not(.pill-btn-outline) {
+  background: var(--profile-active) !important;
+  background-image: none !important;
+  background-color: var(--profile-active) !important;
+  color: var(--profile-active-text) !important;
+  border: 0 !important;
+  border-radius: 9999px !important;
+  min-height: 44px;
+  padding: 0 24px;
+  font-weight: 500;
+  animation: none !important;
+  box-shadow: none !important;
+  text-shadow: none !important;
+  transition: background-color 180ms ease, transform 180ms ease, box-shadow 180ms ease;
+}
+
+html[data-theme="light"] .porcelain-profile-modal .porcelain-primary-btn *,
+html[data-theme="light"] .porcelain-profile-modal button[type="submit"]:not(.porcelain-secondary-btn):not([role="tab"]) *,
+html[data-theme="light"] .porcelain-profile-modal .pill-btn:not(.pill-btn-secondary):not(.pill-btn-outline) * {
+  color: var(--profile-active-text) !important;
+}
+
+html[data-theme="light"] .porcelain-profile-modal .porcelain-primary-btn:hover:not(:disabled),
+html[data-theme="light"] .porcelain-profile-modal button[type="submit"]:not(.porcelain-secondary-btn):not([role="tab"]):hover:not(:disabled),
+html[data-theme="light"] .porcelain-profile-modal .pill-btn:not(.pill-btn-secondary):not(.pill-btn-outline):hover:not(:disabled) {
+  background: #303030 !important;
+  background-color: #303030 !important;
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px rgba(23, 25, 23, 0.14) !important;
+}
+
+html[data-theme="light"] .porcelain-profile-modal .porcelain-primary-btn:active:not(:disabled),
+html[data-theme="light"] .porcelain-profile-modal button[type="submit"]:not(.porcelain-secondary-btn):not([role="tab"]):active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+/* Secondary Pill Buttons */
+html[data-theme="light"] .porcelain-profile-modal .pill-btn-secondary,
+html[data-theme="light"] .porcelain-profile-modal .pill-btn-outline {
+  background: #FFFFFF !important;
+  background-image: none !important;
+  color: var(--profile-ink) !important;
+  border: 1px solid var(--profile-border) !important;
+  border-radius: 9999px !important;
+  min-height: 40px;
+  animation: none !important;
+  transition: background-color 180ms ease, border-color 180ms ease;
+}
+
+html[data-theme="light"] .porcelain-profile-modal .pill-btn-secondary:hover:not(:disabled),
+html[data-theme="light"] .porcelain-profile-modal .pill-btn-outline:hover:not(:disabled) {
+  background: var(--profile-hover) !important;
+  border-color: var(--profile-accent) !important;
+}
+
+/* Neutralize any remaining legacy copper/pink/brown/gold accents inside modal */
+html[data-theme="light"] .porcelain-profile-modal .text-\[\#955025\],
+html[data-theme="light"] .porcelain-profile-modal .text-\[\#B87333\],
+html[data-theme="light"] .porcelain-profile-modal .text-\[\#B08D57\],
+html[data-theme="light"] .porcelain-profile-modal .text-\[\#754321\] {
+  color: var(--profile-accent) !important;
+}
+
+html[data-theme="light"] .porcelain-profile-modal .border-\[\#955025\],
+html[data-theme="light"] .porcelain-profile-modal .border-\[\#955025\]\/50,
+html[data-theme="light"] .porcelain-profile-modal .border-\[\#B08D57\]\/30,
+html[data-theme="light"] .porcelain-profile-modal .border-\[\#D8C6B9\],
+html[data-theme="light"] .porcelain-profile-modal .border-\[\#E5E1D8\] {
+  border-color: var(--profile-border) !important;
+}
+
+/* Minimal Custom Scrollbar inside Right Content Panel */
+html[data-theme="light"] .porcelain-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: #C9D6D3 transparent;
+}
+
+html[data-theme="light"] .porcelain-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+
+html[data-theme="light"] .porcelain-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+html[data-theme="light"] .porcelain-scroll::-webkit-scrollbar-thumb {
+  background: #C9D6D3;
+  border-radius: 9999px;
+}
+
+html[data-theme="light"] .porcelain-scroll::-webkit-scrollbar-thumb:hover {
+  background: #A9BDB8;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-theme="light"] .porcelain-profile-modal,
+  html[data-theme="light"] .porcelain-nav .porcelain-nav-slider,
+  html[data-theme="light"] .porcelain-close-btn,
+  html[data-theme="light"] .porcelain-camera-btn {
+    animation: none !important;
+    transition: none !important;
+  }
+}
